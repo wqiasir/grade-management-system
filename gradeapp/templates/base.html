@@ -9,19 +9,40 @@
     {% block head %}{% endblock %}
 </head>
 <body>
+    {# ---- 命令面板的数据：按登录状态和角色生成 ---- #}
+    {% set cmds = [{'label': '首页', 'url': url_for('index'), 'hint': '页面'}] %}
+    {% set searches = [] %}
+    {% if g.user %}
+    {% for item in nav_items if item.url %}
+    {% if cmds.append({'label': item.label, 'url': item.url, 'hint': '页面'}) %}{% endif %}
+    {% endfor %}
+    {% if g.user.role is eq 'admin' %}
+    {% for label, ep in [('新增学生', 'admin.student_create'), ('新增教师', 'admin.teacher_create'), ('新增课程', 'admin.course_create')] %}
+    {% if cmds.append({'label': label, 'url': url_for(ep), 'hint': '新增'}) %}{% endif %}
+    {% endfor %}
+    {% for label, ep in [('账号管理', 'admin.user_list'), ('学生管理', 'admin.student_list'), ('教师管理', 'admin.teacher_list'), ('课程管理', 'admin.course_list')] %}
+    {% if searches.append({'label': label, 'url': url_for(ep)}) %}{% endif %}
+    {% endfor %}
+    {% endif %}
+    {% if cmds.append({'label': '退出登录', 'action': 'logout', 'hint': '账号'}) %}{% endif %}
+    {% else %}
+    {% if cmds.append({'label': '登录', 'url': url_for('auth.login'), 'hint': '账号'}) %}{% endif %}
+    {% endif %}
     <nav class="site-nav" aria-label="主导航">
         <div class="site-nav__inner">
             <a class="site-nav__brand" href="{{ url_for('index') }}">{{ system_name }}</a>
 
             <ul class="site-nav__links">
                 {% for item in nav_items if item.url %}
+                {% set is_current = request.path is eq item.url %}
                 <li>
-                    <a href="{{ item.url }}" {% if request.path == item.url %} aria-current="page" {% endif %}>{{ item.label }}</a>
+                    <a href="{{ item.url }}" {% if is_current %} aria-current="page" {% endif %}>{{ item.label }}</a>
                 </li>
                 {% endfor %}
             </ul>
 
             <div class="site-nav__user">
+                <button type="button" class="site-nav__cmd" data-cmd-open aria-label="打开命令面板">快速跳转 <kbd>Ctrl K</kbd></button>
                 {% if g.user %}
                 <span class="site-nav__who">
                     <span class="site-nav__name">{{ g.user.real_name }}</span>
@@ -55,6 +76,119 @@
     <footer class="site-footer">
         {% block footer %}{{ school_name }} · {{ system_name }}{% endblock %}
     </footer>
+
+    <dialog class="cmd" id="cmd" aria-label="命令面板">
+        <input class="cmd__input" id="cmd-input" type="text" placeholder="输入页面或操作，例如“课程”"
+               autocomplete="off" spellcheck="false" aria-controls="cmd-list">
+        <ul class="cmd__list" id="cmd-list" role="listbox"></ul>
+        <p class="cmd__foot"><span>↑ ↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span></p>
+    </dialog>
+
+    <script>
+  (function () {
+    var dlg = document.getElementById('cmd');
+    if (!dlg || typeof dlg.showModal !== 'function') { return; }
+    var data = {{ {'commands': cmds, 'searches': searches} | tojson }};
+    var input = document.getElementById('cmd-input');
+    var list = document.getElementById('cmd-list');
+    var seen = {};
+    var commands = data.commands.filter(function (c) {
+      if (seen[c.label]) { return false; }
+      seen[c.label] = true;
+      return true;
+    });
+    var shown = [];
+    var active = 0;
+
+    function build(raw) {
+      var q = raw.trim();
+      var lower = q.toLowerCase();
+      var out = commands.filter(function (c) { return !q || c.label.toLowerCase().indexOf(lower) !== -1; });
+      if (q) {
+        data.searches.forEach(function (s) {
+          out.push({ label: '在「' + s.label + '」中搜索「' + q + '」', url: s.url + '?q=' + encodeURIComponent(q), hint: '搜索' });
+        });
+      }
+      return out;
+    }
+
+    function mark() {
+      Array.prototype.forEach.call(list.children, function (li, i) {
+        var on = i === active;
+        li.classList.toggle('is-active', on);
+        li.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on) { li.scrollIntoView({ block: 'nearest' }); }
+      });
+    }
+
+    function run(c) {
+      if (!c) { return; }
+      dlg.close();
+      if (c.action === 'logout') {
+        var f = document.querySelector('.site-nav__form');
+        if (f) { f.submit(); }
+      } else if (c.url) {
+        window.location.href = c.url;
+      }
+    }
+
+    function render() {
+      shown = build(input.value);
+      active = Math.min(active, Math.max(shown.length - 1, 0));
+      list.innerHTML = '';
+      if (!shown.length) {
+        var empty = document.createElement('li');
+        empty.className = 'cmd__empty';
+        empty.textContent = '没有匹配的命令';
+        list.appendChild(empty);
+        return;
+      }
+      shown.forEach(function (c, i) {
+        var li = document.createElement('li');
+        li.className = 'cmd__item';
+        li.setAttribute('role', 'option');
+        var name = document.createElement('span');
+        name.textContent = c.label;
+        var hint = document.createElement('span');
+        hint.className = 'cmd__hint';
+        hint.textContent = c.hint || '';
+        li.appendChild(name);
+        li.appendChild(hint);
+        li.addEventListener('mousemove', function () { if (active !== i) { active = i; mark(); } });
+        li.addEventListener('click', function () { run(c); });
+        list.appendChild(li);
+      });
+      mark();
+    }
+
+    function open() {
+      if (dlg.open) { return; }
+      dlg.showModal();
+      input.value = '';
+      active = 0;
+      render();
+      input.focus();
+    }
+
+    input.addEventListener('input', function () { active = 0; render(); });
+    input.addEventListener('keydown', function (e) {
+      if (e.isComposing) { return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (shown.length) { active = (active + 1) % shown.length; mark(); } }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (shown.length) { active = (active - 1 + shown.length) % shown.length; mark(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); run(shown[active]); }
+    });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) { dlg.close(); } });
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (dlg.open) { dlg.close(); } else { open(); }
+      }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-cmd-open]'), function (b) {
+      b.addEventListener('click', open);
+    });
+  })();
+    </script>
 
     {% block scripts %}{% endblock %}
 </body>
