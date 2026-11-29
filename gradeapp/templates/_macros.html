@@ -1,4 +1,4 @@
-﻿{# ==========================================================
+{# ==========================================================
    共用模板组件。在页面顶部这样引入：
    {% from "_macros.html" import page_header, form_row, form_actions, pager %}
    ========================================================== #}
@@ -43,4 +43,21 @@
     {% if page < pages %}<a href="{{ url_for(endpoint, page=page + 1, **kwargs) }}">下一页</a>{% endif %}
 </nav>
 {% endif %}
+{% endmacro %}
+
+{# 统计数字网格：items 为 (数值, 说明) 的列表 #}
+{% macro stat_grid(items) %}
+<div class="stat-grid">
+    {% for num, label in items %}
+    <div class="stat"><span class="stat-num">{{ num }}</span><span class="stat-label">{{ label }}</span></div>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{# 带蓝色顶线标题的内容区块：{% call section_block('标题') %}内容{% endcall %} #}
+{% macro section_block(title) %}
+<section class="tle-block">
+    <h2 class="tle-block__title">{{ title }}</h2>
+    {{ caller() }}
+</section>
 {% endmacro %}
