@@ -11,7 +11,8 @@
 
         {% call page_header('成绩查询', '学生成绩单' if is_admin else '我的成绩') %}
         {% if g.user.role is eq 'student' %}
-        <a class="btn btn-primary" href="{{ url_for('excel.export_my_scores') }}">导出成绩单（Excel）</a>
+        <a class="btn btn-primary" href="{{ url_for('pdf.export_my_scores_pdf') }}">导出成绩单（PDF）</a>
+        <a class="btn btn-ghost" href="{{ url_for('excel.export_my_scores') }}">导出成绩单（Excel）</a>
         {% endif %}
         <a class="btn btn-ghost" href="{{ back_url }}">返回</a>
         {% endcall %}

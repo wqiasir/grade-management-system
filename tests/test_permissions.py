@@ -673,11 +673,12 @@ def test_student_home_shows_own_enrollments(
 def test_anonymous_home_keeps_system_status(
     app: Flask, client: FlaskClient, actors: dict[str, User | None]
 ) -> None:
-    """未登录首页仍是 R1 的系统状态页（原有断言不能因为 R3 改动而失效）。"""
+    """未登录首页是门户欢迎页（登录入口可见，不泄露任何角色仪表盘）。"""
     html = client.get("/").get_data(as_text=True)
 
-    assert "系统已启动" in html
-    assert "未登录" in html
+    assert "请使用学校分配的账号登录" in html
+    assert "/auth/login" in html
+    assert "数据概览" not in html                # admin 仪表盘不出现
     assert "管理员首页" not in html
 
 
@@ -808,6 +809,8 @@ ROUTE_COVERAGE_INVENTORY: dict[str, str] = {
     "/score/courses/<int:course_id>/import": "tests/test_excel.py（导入）",
     "/score/my-scores": "权限矩阵（仅 student）",
     "/score/my-scores/export": "tests/test_excel.py（学生成绩单导出）",
+    "/score/courses/<int:course_id>/export-pdf": "tests/test_pdf.py（课程成绩表 PDF 导出）",
+    "/score/my-scores/export-pdf": "tests/test_pdf.py（学生成绩单 PDF 导出）",
     "/score/students/<int:student_id>/scores": "tests/test_score.py（管理员查任意学生）",
     "/score/excel": "tests/test_excel.py（指引页，仅 admin）",
     "/report/overview": "权限矩阵 + tests/test_report.py（三角色范围）",

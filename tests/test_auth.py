@@ -85,8 +85,9 @@ def test_home_page_shows_login_entry_for_anonymous_user(client: FlaskClient) -> 
     assert response.status_code == 200
 
     html = response.get_data(as_text=True)
-    assert "未登录" in html
+    assert "登录" in html
     assert "/auth/login" in html
+    assert "请使用学校分配的账号登录" in html
 
 
 # --------------------------------------------------------------------------- #
@@ -318,7 +319,8 @@ def test_modified_password_invalidates_existing_session(
     db.session.commit()
 
     page = client.get("/").get_data(as_text=True)
-    assert "未登录" in page
+    assert "请使用学校分配的账号登录" in page    # 会话已失效 → 匿名欢迎页
+    assert user.real_name not in page
 
 
 def test_deactivated_user_session_is_revoked(app: Flask, client: FlaskClient) -> None:
@@ -329,7 +331,8 @@ def test_deactivated_user_session_is_revoked(app: Flask, client: FlaskClient) ->
     db.session.commit()
 
     page = client.get("/").get_data(as_text=True)
-    assert "未登录" in page
+    assert "请使用学校分配的账号登录" in page    # 会话已失效 → 匿名欢迎页
+    assert user.real_name not in page
 
 
 def test_session_survives_within_app_context(app: Flask, client: FlaskClient) -> None:

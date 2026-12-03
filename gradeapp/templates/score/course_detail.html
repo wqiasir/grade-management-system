@@ -206,14 +206,15 @@
         <section class="tle-block">
             <h2 class="tle-block__title">Excel 导入导出</h2>
             <div class="tool-row">
-                <a class="btn btn-ghost btn-sm" href="{{ url_for('excel.export_course', course_id=course.id) }}">导出成绩（Excel）</a>
+                <a class="btn btn-primary btn-sm" href="{{ url_for('pdf.export_course_pdf', course_id=course.id) }}">导出成绩表（PDF）</a>
+                <a class="btn btn-ghost btn-sm" href="{{ url_for('excel.export_course', course_id=course.id) }}">下载导入模板（Excel）</a>
                 <form method="post" action="{{ url_for('excel.import_course', course_id=course.id) }}" enctype="multipart/form-data">
                     {{ action_form.hidden_tag() }}
                     <input type="file" name="file" accept=".xlsx" required>
                     <button class="btn btn-ghost btn-sm" type="submit">导入成绩（Excel）</button>
                 </form>
             </div>
-            <p class="hint">导出的文件即导入模板；导入时按表头回填，留空不修改。</p>
+            <p class="hint">正式成绩表用 PDF 导出；Excel 文件作为导入模板（按表头回填，留空不修改）。</p>
         </section>
         {% endif %}
 

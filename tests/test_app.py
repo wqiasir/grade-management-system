@@ -28,15 +28,14 @@ def test_create_app_returns_working_app(app: Flask) -> None:
 
 
 def test_index_page_reports_system_started(client: FlaskClient) -> None:
-    """R1 演示要点：首页显示"系统已启动"，并列出 6 张表。"""
+    """匿名首页：门户版欢迎页 + 登录入口（原 R1"系统已启动"状态页已由门户版首页替代）。"""
     response = client.get("/")
     assert response.status_code == 200
 
     html = response.get_data(as_text=True)
-    assert "系统已启动" in html
-    assert __version__ in html
-    for table in EXPECTED_TABLES:
-        assert table in html
+    assert "请 <a href=\"/auth/login\">登录</a> 后使用" in html
+    assert "/auth/login" in html
+    assert "请使用学校分配的账号登录" in html
 
 
 def test_branding_is_the_hdu_cs_system(client: FlaskClient, app: Flask) -> None:
