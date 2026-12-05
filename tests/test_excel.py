@@ -422,3 +422,32 @@ def test_excel_guide_page_lists_courses(app: Flask, client: FlaskClient):
     student_client = app.test_client()
     login(student_client, "s1")
     assert student_client.get("/score/excel").status_code == 403
+
+
+def test_import_duplicate_scores_and_all_errors(app, client):
+    from gradeapp.models import ScoreChange
+
+    teacher = make_teacher("t1")
+    course = make_course(teacher)
+    student = make_student("s1", sno="25010101")
+    enrollment = enroll(student, course)
+    login(client, "t1")
+    rows = [[student.sno, "", "", 80, "", ""], [student.sno, "", "", 90, "", ""]]
+    rows += [[f"unknown{i}", "", "", 50, "", ""] for i in range(8)]
+    response = upload(client, f"/score/courses/{course.id}/import", build_xlsx(rows))
+    html = response.get_data(as_text=True)
+    assert "成功 1 条，失败 9 条" in html
+    assert "第 3 行" in html and "重复" in html and "unknown7" in html
+    assert db.session.scalar(select(Score).where(Score.enrollment_id == enrollment.id)).score == 80
+    change = db.session.scalar(select(ScoreChange))
+    assert (change.old_score, change.new_score, change.source) == (None, 80, "Excel")
+
+    response = upload(client, f"/score/courses/{course.id}/import",
+                      build_xlsx([[student.sno, 1, 2]], header=["学号", "平时", "平时"]))
+    assert "表头存在重复列" in response.get_data(as_text=True)
+    assert db.session.scalar(select(func.count()).select_from(ScoreChange)) == 1
+
+    upload(client, f"/score/courses/{course.id}/import",
+           build_xlsx([[student.sno, "", "", 95, "", ""]]))
+    changes = db.session.scalars(select(ScoreChange).order_by(ScoreChange.id)).all()
+    assert (changes[-1].old_score, changes[-1].new_score, changes[-1].actor_id) == (80, 95, teacher.user_id)

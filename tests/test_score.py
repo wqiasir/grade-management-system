@@ -545,7 +545,7 @@ def test_course_detail_is_roster_page_for_admin_and_teacher(
 
 
 def test_student_roster_shows_only_own_drop_action(app: Flask, client: FlaskClient):
-    """学生能看名单，但操作列只有自己那条有"退课"。"""
+    """学生只能看到自己的选课记录。"""
     course = make_course(make_teacher(), "C001")
     me = make_student("s1")
     other = make_student("s2")
@@ -557,6 +557,32 @@ def test_student_roster_shows_only_own_drop_action(app: Flask, client: FlaskClie
 
     assert f"/score/enrollments/{mine.id}/drop" in html
     assert f"/score/enrollments/{theirs.id}/drop" not in html
+    assert other.name not in html and other.sno not in html
+
+
+def test_course_detail_hides_other_scores_and_escapes_confirmation(app: Flask):
+    teacher = make_teacher()
+    course = make_course(teacher, name="课程');alert(123);//")
+    me, other = make_student("s1"), make_student("s2")
+    other.name = "同学');alert(456);//"
+    enroll(me, course, score=71)
+    enroll(other, course, score=93)
+    ungraded = make_student("s3")
+    ungraded.name = "未评分');alert(789);//"
+    enroll(ungraded, course)
+    db.session.commit()
+
+    student_client = app.test_client()
+    login(student_client, "s1")
+    html = student_client.get(f"/score/courses/{course.id}").get_data(as_text=True)
+    assert "71.0" in html and "93.0" not in html
+    assert other.sno not in html and ungraded.sno not in html
+
+    admin_client = app.test_client()
+    login(admin_client, make_user("admin1", "admin").username)
+    html = admin_client.get(f"/score/courses/{course.id}").get_data(as_text=True)
+    assert "onclick=\"return confirm('确定移出这条选课记录吗？');\"" in html
+    assert "alert(789)" not in html.split('onclick=')[1].split('>')[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -1105,3 +1131,32 @@ def test_student_list_links_to_transcript(app: Flask, client: FlaskClient):
 
     html = client.get("/admin/students").get_data(as_text=True)
     assert f"/score/students/{target.id}/scores" in html
+
+
+def test_score_history_and_clear_permissions(app, client):
+    from gradeapp.models import ScoreChange
+
+    teacher, other = make_teacher("owner"), make_teacher("other")
+    course = make_course(teacher)
+    student = make_student("s1")
+    enrollment = enroll(student, course)
+    login(client, teacher.user.username)
+    url = f"/score/courses/{course.id}/scores"
+    for value in ("80", "80", "90"):
+        client.post(url, data={"exam_type": "期末", f"score_{enrollment.id}": value})
+    clear = f"{url}/{enrollment.id}/clear"
+    other_client = app.test_client()
+    login(other_client, other.user.username)
+    assert other_client.post(clear, data={"exam_type": "期末"}).status_code == 403
+    student_client = app.test_client()
+    login(student_client, student.user.username)
+    assert student_client.post(clear, data={"exam_type": "期末"}).status_code == 403
+    assert "成绩变更记录" not in student_client.get(f"/score/courses/{course.id}").get_data(as_text=True)
+    assert client.post(clear, data={"exam_type": "期末"}, follow_redirects=True).status_code == 200
+    assert db.session.scalar(select(Score).where(Score.enrollment_id == enrollment.id)) is None
+    changes = db.session.scalars(select(ScoreChange).order_by(ScoreChange.id)).all()
+    assert [(c.old_score, c.new_score) for c in changes] == [(None, 80), (80, 90), (90, None)]
+    assert all(c.actor_id == teacher.user_id and c.source == "网页" for c in changes)
+    client.post(clear, data={"exam_type": "期末"})
+    assert db.session.scalar(select(func.count()).select_from(ScoreChange)) == 3
+    assert "成绩变更记录" in client.get(f"/score/courses/{course.id}").get_data(as_text=True)

@@ -34,6 +34,16 @@
             <div><span class="fact__label">当前身份</span><span class="fact__value">{{ role_label }}</span></div>
         </div>
 
+        <p class="note">成绩状态：<strong>{{ '已发布' if course.grades_published else '未发布' }}</strong>。{% if can_grade %}修改成绩或占比后需重新发布。{% endif %}</p>
+        {% if can_grade %}
+        <p><a href="#score-changes">查看成绩变更记录</a></p>
+        <form method="post" action="{{ url_for('score.publication_update', course_id=course.id) }}">
+            {{ action_form.hidden_tag() }}
+            <input type="hidden" name="action" value="{{ 'unpublish' if course.grades_published else 'publish' }}">
+            <button class="btn btn-primary btn-sm" type="submit">{{ '撤回成绩' if course.grades_published else '发布成绩' }}</button>
+        </form>
+        {% endif %}
+
         <p class="note">
             {% if is_admin %}你可以把学生加入课程、移出课程或录入修改成绩；<strong>已出成绩的记录不能移出</strong>。
             {% elif is_teacher %}选课名单对你<strong>只读</strong>，教师不能选课、退课或移人；你可以为选课学生录入或修改成绩。
@@ -96,7 +106,7 @@
         {% endif %}
 
         <section class="tle-block">
-            <h2 class="tle-block__title">选课名单<span class="muted">（{{ enrollments | length }} 人）</span></h2>
+            <h2 class="tle-block__title">{{ '我的选课与成绩' if not can_grade else '选课名单' }}<span class="muted">（{{ enrollments | length }} 人）</span></h2>
 
             {% if can_grade and enrollments %}
             <div class="seg" role="group" aria-label="考核类型">
@@ -143,6 +153,13 @@
                                 {% set current = my_scores.get(grade_exam) %}
                                 <input class="score-input" form="grade-form" type="number" step="0.5" min="0" max="100"
                                        name="score_{{ e.id }}" value="{{ current.score if current else '' }}" placeholder="未录入">
+                                {% if current %}
+                                <form method="post" action="{{ url_for('score.score_clear', course_id=course.id, enrollment_id=e.id) }}" onsubmit="return confirm('确定清除该项成绩吗？');">
+                                    {{ action_form.csrf_token }}
+                                    <input type="hidden" name="exam_type" value="{{ grade_exam }}">
+                                    <button class="btn btn-danger btn-sm" type="submit">清除「{{ grade_exam }}」成绩</button>
+                                </form>
+                                {% endif %}
                                 {% set others = [] %}
                                 {% for s in items %}{% if s.exam_type is ne grade_exam %}{% if others.append(s.exam_type ~ ' ' ~ ('%.1f' | format(s.score) | replace('.0', ''))) %}{% endif %}{% endif %}{% endfor %}
                                 {% if others %}<span class="hint">{{ others | join(' · ') }}</span>{% endif %}
@@ -167,12 +184,12 @@
                                 {% set can_drop = is_admin or (e.id is eq my_enrollment_id) %}
                                 {% if not can_drop %}
                                 <span class="hint">—</span>
-                                {% elif items %}
+                                {% elif items or (not can_grade and e.scores) %}
                                 <span class="hint">已有成绩，不可退课</span>
                                 {% else %}
                                 {% if drop_ids.append(e.id) %}{% endif %}
                                 <button class="btn btn-danger btn-sm" type="submit" form="drop-{{ e.id }}"
-                                        onclick="return confirm('确定把【{{ e.student.name if e.student else '该学生' }}】从课程【{{ course.name }}】中移出吗？');">
+                                        onclick="return confirm('确定移出这条选课记录吗？');">
                                     {{ '移出课程' if is_admin else '退课' }}
                                 </button>
                                 {% endif %}
@@ -203,6 +220,19 @@
         </section>
 
         {% if can_grade %}
+        <section class="tle-block" id="score-changes">
+            <h2 class="tle-block__title">成绩变更记录</h2>
+            {% if changes %}
+            <div class="tle-table-wrapper"><table class="grid">
+                <thead><tr><th>时间（UTC）</th><th>学号</th><th>姓名</th><th>考核</th><th>原成绩</th><th>新成绩</th><th>操作人</th><th>来源</th></tr></thead>
+                <tbody>{% for change in changes %}<tr>
+                    <td>{{ change.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td><td>{{ change.student_sno }}</td><td>{{ change.student_name }}</td>
+                    <td>{{ change.exam_type }}</td><td>{{ change.old_score if change.old_score is not none else '未录入' }}</td>
+                    <td>{{ change.new_score if change.new_score is not none else '已清除' }}</td><td>{{ change.actor_name }}</td><td>{{ change.source }}</td>
+                </tr>{% endfor %}</tbody>
+            </table></div>
+            {% else %}<p class="hint">暂无变更记录。</p>{% endif %}
+        </section>
         <section class="tle-block">
             <h2 class="tle-block__title">Excel 导入导出</h2>
             <div class="tool-row">

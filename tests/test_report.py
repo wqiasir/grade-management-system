@@ -77,6 +77,8 @@ def enroll(student: Student, course: Course, *, scores: dict[str, float] | None 
     enrollment = Enrollment(student_id=student.id, course_id=course.id)
     db.session.add(enrollment)
     db.session.commit()
+    if scores and set(scores) == {"期末"}:
+        scores = {kind: scores["期末"] for kind in ("平时", "期中", "期末")}
     for exam_type, value in (scores or {}).items():
         db.session.add(Score(enrollment_id=enrollment.id, exam_type=exam_type, score=value))
     db.session.commit()
@@ -204,3 +206,51 @@ def test_overview_without_any_scores_renders_empty_charts(
     assert "各课程平均分" not in html       # 无成绩课程不进图
     assert "班级排名（按平均分）" not in html
     assert "当前范围内还没有课程数据。" not in html  # 课程存在，只是没有成绩
+
+
+def test_weighted_totals_and_student_isolation(app: Flask):
+    from flask import template_rendered
+
+    teacher = make_teacher()
+    course = make_course(teacher)
+    course.weight_regular, course.weight_midterm, course.weight_final = 50, 20, 30
+    me = make_student("s1", class_name="甲班")
+    other = make_student("s2", class_name="乙班")
+    incomplete = make_student("s3", class_name="丙班")
+    enroll(me, course, scores={"平时": 90, "期中": 80, "期末": 70})
+    enroll(other, course, scores={"平时": 40, "期中": 40, "期末": 40})
+    enroll(incomplete, course, scores={"平时": 100, "期中": 100})
+    captured = []
+
+    def record(sender, template, context, **kwargs):
+        if template.name == "report/overview.html":
+            captured.append(context)
+
+    template_rendered.connect(record, app, weak=False)
+    try:
+        admin = app.test_client()
+        login(admin, make_user("admin1", "admin").username)
+        html = admin.get("/report/overview").get_data(as_text=True)
+        context = captured[-1]
+        assert context["summary"]["graded"] == 2
+        assert context["summary"]["average"] == 61
+        assert context["summary"]["pass_rate"] == 50
+        assert context["course_stats"][0]["enrolled"] == 3
+        assert context["course_chart"][0]["average"] == 61
+        assert [x["count"] for x in context["distribution"]] == [1, 0, 0, 1, 0]
+        assert [(x["class_name"], x["average"]) for x in context["class_ranking"]] == [("甲班", 82), ("乙班", 40)]
+        assert "三项缺任一项时不计入统计" in html
+
+        student = app.test_client()
+        login(student, "s1")
+        student.get("/report/overview")
+        context = captured[-1]
+        assert context["summary"]["graded"] == 1
+        assert context["summary"]["average"] == 82
+        assert context["summary"]["pass_rate"] == 100
+        assert context["course_stats"][0]["enrolled"] == 1
+        assert context["course_chart"][0]["average"] == 82
+        assert [x["count"] for x in context["distribution"]] == [0, 0, 0, 1, 0]
+        assert context["class_ranking"] == []
+    finally:
+        template_rendered.disconnect(record, app)

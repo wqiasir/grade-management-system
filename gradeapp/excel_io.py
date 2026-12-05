@@ -30,6 +30,7 @@ from sqlalchemy.orm import selectinload
 from .decorators import guard_course_access, login_required, role_label, role_required
 from .extensions import db
 from .models import EXAM_TYPES, Course, Enrollment, Score, Student
+from .score_changes import record_change
 
 bp = Blueprint("excel", __name__, url_prefix="/score")
 
@@ -170,7 +171,7 @@ def export_my_scores():
         ws.cell(row=index, column=3, value=course.name)
         ws.cell(row=index, column=4, value=course.teacher.name if course.teacher else "待安排")
         ws.cell(row=index, column=5, value=course.credit)
-        by_type = {s.exam_type: s.score for s in e.scores}
+        by_type = {s.exam_type: s.score for s in e.scores} if course.grades_published else {}
         for offset, exam_type in enumerate(EXAM_TYPES, start=6):
             value = by_type.get(exam_type)
             if value is not None:
@@ -214,12 +215,19 @@ def import_course(course_id: int):
         return redirect(back_url)
 
     header = [str(cell).strip() if cell is not None else "" for cell in rows[0]]
+    duplicates = [name for name in ("学号", *EXAM_TYPES) if header.count(name) > 1]
+    if duplicates:
+        flash(f"表头存在重复列：{'、'.join(duplicates)}，请修正后重新导入。", "error")
+        return redirect(back_url)
     try:
         sno_col = header.index("学号")
     except ValueError:
         flash("表头缺少「学号」列：请用「导出成绩」生成的文件填写后上传。", "error")
         return redirect(back_url)
     exam_cols = {col: header[col] for col in range(len(header)) if header[col] in EXAM_TYPES}
+    if not exam_cols:
+        flash("表头缺少考核类型列，请至少提供平时、期中或期末列。", "error")
+        return redirect(back_url)
 
     enrollments = {
         e.student.sno: e
@@ -235,7 +243,7 @@ def import_course(course_id: int):
         ).all()
     }
 
-    imported, errors = 0, []
+    imported, errors, seen, changed = 0, [], {}, False
     for line, row in enumerate(rows[1:], start=2):
         if row is None or all(cell is None or str(cell).strip() == "" for cell in row):
             continue  # 跳过整行空白
@@ -258,18 +266,27 @@ def import_course(course_id: int):
                 errors.append(f"第 {line} 行 {exam_type}：{value:g} 不在 0~100 范围内")
                 continue
 
-            record = existing.get((enrollment.id, exam_type))
+            key = (enrollment.id, exam_type)
+            if key in seen:
+                errors.append(f"第 {line} 行 {exam_type}：学号 {sno} 的成绩与第 {seen[key]} 行重复")
+                continue
+            seen[key] = line
+            record = existing.get(key)
+            changed |= record_change(enrollment, exam_type, record.score if record else None, value, "Excel")
             if record is None:
-                db.session.add(Score(enrollment_id=enrollment.id, exam_type=exam_type, score=value, updated_by=g.user.id))
+                record = Score(enrollment_id=enrollment.id, exam_type=exam_type, score=value, updated_by=g.user.id)
+                db.session.add(record)
+                existing[key] = record
             else:
                 record.score = value
                 record.updated_by = g.user.id
             imported += 1
 
+    if changed:
+        course.grades_published = False
     db.session.commit()
     if errors:
-        shown = "；".join(errors[:5]) + ("……" if len(errors) > 5 else "")
-        flash(f"导入完成：成功 {imported} 条，失败 {len(errors)} 条。{shown}", "error")
+        return render_template("score/import_result.html", course=course, imported=imported, errors=errors)
     elif imported:
         flash(f"导入完成：成功 {imported} 条成绩。", "success")
     else:

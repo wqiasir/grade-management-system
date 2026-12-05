@@ -24,8 +24,7 @@ depends_on = None
 COLLEGE_CODE = "01"
 
 
-def _upgrade_student_numbers() -> None:
-    """旧 9 位学号 → 新 8 位学号（幂等：只处理 9 位纯数字旧学号）。"""
+def _student_number_changes(upgrade: bool):
     bind = op.get_bind()
     rows = bind.execute(
         sa.text(
@@ -34,70 +33,49 @@ def _upgrade_student_numbers() -> None:
         )
     ).fetchall()
 
+    changes = []
+    targets = set()
     for student_id, user_id, sno, username in rows:
-        old_sno = str(sno or "")
-        if len(old_sno) != 9 or not old_sno.isdigit():
-            continue  # 已经是新格式（或其他手工数据），不碰
-
-        new_sno = f"{old_sno[2:4]}{COLLEGE_CODE}{old_sno[4:6]}{old_sno[7:9]}"
-
-        # 理论上旧数据映射到新格式是单射；仍做冲突检查，避免半途失败。
-        if bind.execute(
-            sa.text("SELECT 1 FROM student WHERE sno = :sno AND id <> :id"),
-            {"sno": new_sno, "id": student_id},
-        ).first():
+        sno = str(sno or "")
+        if upgrade and len(sno) == 9 and sno.isascii() and sno.isdigit():
+            if sno[6] != "0":
+                raise RuntimeError(f"学号迁移冲突：{sno} 的班内序号无法用两位表示。")
+            target = f"{sno[2:4]}{COLLEGE_CODE}{sno[4:6]}{sno[7:9]}"
+        elif not upgrade and len(sno) == 8 and sno.isascii() and sno.isdigit() and sno[2:4] == COLLEGE_CODE:
+            target = f"20{sno[0:2]}{sno[4:6]}0{sno[6:8]}"
+        else:
             continue
-        if username != old_sno and bind.execute(
+        if target in targets or bind.execute(
+            sa.text("SELECT 1 FROM student WHERE sno = :sno AND id <> :id"),
+            {"sno": target, "id": student_id},
+        ).first():
+            raise RuntimeError(f"学号迁移冲突：{sno} -> {target}，请先处理重复学号。")
+        if username == sno and bind.execute(
             sa.text("SELECT 1 FROM user WHERE username = :username AND id <> :id"),
-            {"username": new_sno, "id": user_id},
+            {"username": target, "id": user_id},
         ).first():
-            continue
-
-        bind.execute(
-            sa.text("UPDATE student SET sno = :sno WHERE id = :id"),
-            {"sno": new_sno, "id": student_id},
-        )
-        if username == old_sno:
-            bind.execute(
-                sa.text("UPDATE user SET username = :username WHERE id = :id"),
-                {"username": new_sno, "id": user_id},
-            )
+            raise RuntimeError(f"学号迁移冲突：用户名 {target} 已被占用，请先处理。")
+        targets.add(target)
+        changes.append((student_id, user_id, sno, username, target))
+    return changes
 
 
-def _downgrade_student_numbers() -> None:
-    """新 8 位学号 → 旧 9 位学号（仅处理学院编号为 01 的新格式）。"""
+def _apply_student_number_changes(changes):
     bind = op.get_bind()
-    rows = bind.execute(
-        sa.text(
-            "SELECT s.id, s.user_id, s.sno, u.username "
-            "FROM student s JOIN user u ON u.id = s.user_id"
-        )
-    ).fetchall()
-
-    for student_id, user_id, sno, username in rows:
-        new_sno = str(sno or "")
-        if len(new_sno) != 8 or not new_sno.isdigit() or new_sno[2:4] != COLLEGE_CODE:
-            continue
-
-        old_sno = f"20{new_sno[0:2]}{new_sno[4:6]}0{new_sno[6:8]}"
-        if bind.execute(
-            sa.text("SELECT 1 FROM student WHERE sno = :sno AND id <> :id"),
-            {"sno": old_sno, "id": student_id},
-        ).first():
-            continue
-
+    for student_id, user_id, sno, username, target in changes:
         bind.execute(
             sa.text("UPDATE student SET sno = :sno WHERE id = :id"),
-            {"sno": old_sno, "id": student_id},
+            {"sno": target, "id": student_id},
         )
-        if username == new_sno:
+        if username == sno:
             bind.execute(
                 sa.text("UPDATE user SET username = :username WHERE id = :id"),
-                {"username": old_sno, "id": user_id},
+                {"username": target, "id": user_id},
             )
 
 
 def upgrade():
+    changes = _student_number_changes(upgrade=True)
     with op.batch_alter_table("course", schema=None) as batch_op:
         batch_op.add_column(sa.Column("weight_regular", sa.Integer(), nullable=False, server_default="30"))
         batch_op.add_column(sa.Column("weight_midterm", sa.Integer(), nullable=False, server_default="30"))
@@ -115,11 +93,11 @@ def upgrade():
             "ck_course_weight_sum", "weight_regular + weight_midterm + weight_final = 100"
         )
 
-    _upgrade_student_numbers()
+    _apply_student_number_changes(changes)
 
 
 def downgrade():
-    _downgrade_student_numbers()
+    _apply_student_number_changes(_student_number_changes(upgrade=False))
 
     with op.batch_alter_table("course", schema=None) as batch_op:
         batch_op.drop_constraint("ck_course_weight_sum", type_="check")

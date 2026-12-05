@@ -6,6 +6,7 @@
     <title>{% block title %}{{ system_name }}{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='portal.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='navigation.css') }}">
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -33,14 +34,20 @@
         <div class="site-nav__inner">
             <a class="site-nav__brand" href="{{ url_for('index') }}">{{ system_name }}</a>
 
-            <ul class="site-nav__links">
-                {% for item in nav_items if item.url %}
-                {% set is_current = request.path is eq item.url %}
-                <li>
-                    <a href="{{ item.url }}" {% if is_current %} aria-current="page" {% endif %}>{{ item.label }}</a>
-                </li>
-                {% endfor %}
-            </ul>
+            <details class="nav-menu">
+                <summary class="nav-menu__toggle">功能导航 <span aria-hidden="true">⌄</span></summary>
+                <div class="nav-menu__panel">
+                    <p class="nav-menu__heading">功能导航</p>
+                    <ul class="nav-menu__links">
+                        {% for item in nav_items if item.url %}
+                        {% set is_current = request.path is eq item.url %}
+                        <li>
+                            <a href="{{ item.url }}" {% if is_current %}aria-current="page"{% endif %}>{{ item.label }} <span aria-hidden="true">↗</span></a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </details>
 
             <div class="site-nav__user">
                 <button type="button" class="site-nav__cmd" data-cmd-open aria-label="打开命令面板">快速跳转 <kbd>Ctrl K</kbd></button>

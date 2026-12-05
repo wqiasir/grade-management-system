@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}导入结果 · {{ course.name }}{% endblock %}
+{% block content %}
+<main class="tle-page"><div class="tle-page__inner">
+    <h1>Excel 导入结果</h1>
+    <p>导入完成：成功 {{ imported }} 条，失败 {{ errors|length }} 条。</p>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+    <a class="btn btn-primary" href="{{ url_for('score.course_detail', course_id=course.id) }}">返回课程</a>
+</div></main>
+{% endblock %}

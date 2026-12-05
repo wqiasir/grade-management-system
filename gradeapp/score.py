@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from urllib.parse import urlsplit
+from datetime import datetime
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +21,8 @@ from .decorators import (
     role_required,
 )
 from .extensions import db
-from .models import DEFAULT_WEIGHTS, EXAM_TYPES, WEIGHT_FIELDS, Course, Enrollment, Score, Student
+from .models import DEFAULT_WEIGHTS, EXAM_TYPES, WEIGHT_FIELDS, Course, Enrollment, Score, ScoreChange, Student
+from .score_changes import record_change
 
 bp = Blueprint("score", __name__, url_prefix="/score")
 
@@ -89,6 +91,29 @@ def _remaining_seats(course: Course, enrolled: int) -> int | None:
 
 def _find_enrollment(student_id: int, course_id: int) -> Enrollment | None:
     return db.session.scalar(select(Enrollment).where(Enrollment.student_id == student_id, Enrollment.course_id == course_id))
+
+
+def _enrollment_rule_error(student: Student, course: Course) -> str | None:
+    now = datetime.now()
+    if course.enrollment_start and now < course.enrollment_start:
+        return "选课尚未开放。"
+    if course.enrollment_end and now >= course.enrollment_end:
+        return "选课已结束。"
+    enrollments = db.session.scalars(select(Enrollment).options(selectinload(Enrollment.course), selectinload(Enrollment.scores)).where(Enrollment.student_id == student.id)).all()
+    if course.prerequisite_id:
+        prerequisite = next((e for e in enrollments if e.course_id == course.prerequisite_id), None)
+        total = prerequisite.course.weighted_total({s.exam_type: s.score for s in prerequisite.scores}) if prerequisite and prerequisite.course.grades_published else None
+        if total is None or total < 60:
+            return "先修课程尚未取得已发布的及格总评。"
+    same_semester = [e.course for e in enrollments if e.course.semester == course.semester]
+    limit = current_app.config.get("MAX_SEMESTER_CREDITS", 30)
+    if limit and sum(c.credit for c in same_semester) + course.credit > limit:
+        return f"超过本学期学分上限（{limit:g} 学分）。"
+    if course.weekday and course.class_start and course.class_end:
+        for other in same_semester:
+            if course.schedule_overlaps(other):
+                return f"上课时间与 [{other.code}] {other.name} 冲突。"
+    return None
 
 
 def _safe_next(default: str) -> str:
@@ -184,7 +209,8 @@ def enroll_courses():
         enrolled = _enrolled_count(course.id)
         rows.append({
             "course": course, "enrolled": enrolled, "remaining": _remaining_seats(course, enrolled),
-            "my_enrollment": my_enrollments.get(course.id), "is_full": _capacity_reached(course, enrolled)
+            "my_enrollment": my_enrollments.get(course.id), "is_full": _capacity_reached(course, enrolled),
+            "rule_error": _enrollment_rule_error(student, course) if student and course.id not in my_enrollments else None,
         })
 
     return render_template("score/enroll_courses.html", rows=rows, keyword=keyword, semester=semester, semesters=semesters, student=student, selected_count=len(my_enrollments), action_form=ActionForm())
@@ -208,6 +234,10 @@ def enroll(course_id: int):
 
     if _capacity_reached(course, _enrolled_count(course.id)):
         flash(f"课程 [{course.code}] {course.name} 已满，无法选课。", "error")
+        return redirect(fallback)
+
+    if error := _enrollment_rule_error(student, course):
+        flash(error, "error")
         return redirect(fallback)
 
     db.session.add(Enrollment(student_id=student.id, course_id=course.id))
@@ -254,9 +284,14 @@ def course_detail(course_id: int):
     course = db.get_or_404(Course, course_id)
     if denial := guard_course_access(course): return denial
 
-    enrollments = db.session.scalars(select(Enrollment).options(selectinload(Enrollment.student)).where(Enrollment.course_id == course.id).order_by(Enrollment.student_id)).all()
+    enrollment_stmt = select(Enrollment).options(selectinload(Enrollment.student)).where(Enrollment.course_id == course.id)
+    if g.user.role == "student":
+        enrollment_stmt = enrollment_stmt.where(Enrollment.student_id == g.user.student.id)
+    enrollments = db.session.scalars(enrollment_stmt.order_by(Enrollment.student_id)).all()
     score_map, exam_scores = {}, {}
-    for item in db.session.scalars(select(Score).join(Enrollment, Score.enrollment_id == Enrollment.id).where(Enrollment.course_id == course.id)).all():
+    for item in db.session.scalars(select(Score).where(Score.enrollment_id.in_([e.id for e in enrollments]))).all():
+        if g.user.role == "student" and not course.grades_published:
+            continue
         score_map.setdefault(item.enrollment_id, []).append(item)
         exam_scores.setdefault(item.enrollment_id, {})[item.exam_type] = item
 
@@ -276,7 +311,8 @@ def course_detail(course_id: int):
 
     can_edit_weights = g.user.role in ("admin", "teacher")
     total_scores, missing_types = _totals_for(course, exam_scores)
-    enrolled_count = len(enrollments)
+    enrolled_count = _enrolled_count(course.id)
+    changes = db.session.scalars(select(ScoreChange).where(ScoreChange.course_id == course.id).order_by(ScoreChange.id.desc())).all() if can_edit_weights else []
     return render_template(
         "score/course_detail.html", course=course, enrollments=enrollments, score_map=score_map,
         exam_scores=exam_scores, grade_exam=grade_exam, exam_types=EXAM_TYPES,
@@ -285,7 +321,7 @@ def course_detail(course_id: int):
         can_edit_weights=can_edit_weights,
         weight_form=GradeWeightForm(obj=course) if can_edit_weights else None,
         default_weights=DEFAULT_WEIGHTS, total_scores=total_scores, missing_types=missing_types,
-        role_label=role_label(g.user.role), back_url=url_for("score.my_courses")
+        role_label=role_label(g.user.role), back_url=url_for("score.my_courses"), changes=changes
     )
 
 
@@ -308,9 +344,14 @@ def weights_update(course_id: int):
         flash(message or "占比保存失败，请检查输入。", "error")
         return redirect(url_for("score.course_detail", course_id=course.id, _anchor="grade-weights"))
 
+    changed = (course.weight_regular, course.weight_midterm, course.weight_final) != (
+        form.weight_regular.data, form.weight_midterm.data, form.weight_final.data
+    )
     course.weight_regular = form.weight_regular.data
     course.weight_midterm = form.weight_midterm.data
     course.weight_final = form.weight_final.data
+    if changed:
+        course.grades_published = False
     db.session.commit()
     flash(
         f"已更新「{course.name}」总评占比：平时 {course.weight_regular}% + "
@@ -345,6 +386,10 @@ def roster_add(course_id: int):
         flash(f"课程 [{course.code}] {course.name} 已满，无法添加。", "error")
         return redirect(url_for("score.course_detail", course_id=course.id))
 
+    if error := _enrollment_rule_error(student, course):
+        flash(error, "error")
+        return redirect(url_for("score.course_detail", course_id=course.id))
+
     db.session.add(Enrollment(student_id=student.id, course_id=course.id))
     try:
         db.session.commit()
@@ -358,7 +403,7 @@ def roster_add(course_id: int):
 # --------------------------------------------------------------------------- #
 # 成绩查询（R8）：学生本人成绩单 + 管理员查任意学生
 # --------------------------------------------------------------------------- #
-def _transcript_groups_for(student_id: int) -> list[dict]:
+def _transcript_groups_for(student_id: int, published_only: bool = True) -> list[dict]:
     """一名学生的成绩单：按学期倒序分组的课程与各考核类型成绩。
 
     每行带 ``scores``（按 平时/期中/期末 排序的成绩列表）与 ``graded``（是否已出成绩）。
@@ -379,7 +424,7 @@ def _transcript_groups_for(student_id: int) -> list[dict]:
         course = e.course
         group = groups.setdefault(course.semester, {"semester": course.semester, "rows": []})
         scores = sorted(
-            e.scores,
+            e.scores if not published_only or course.grades_published else [],
             key=lambda s: EXAM_TYPES.index(s.exam_type) if s.exam_type in EXAM_TYPES else len(EXAM_TYPES),
         )
         by_type = {s.exam_type: s.score for s in scores}
@@ -398,7 +443,7 @@ def _transcript_groups_for(student_id: int) -> list[dict]:
 
 def _render_transcript(student, back_url: str):
     """渲染成绩单模板（学生本人与管理员查询共用一份）。"""
-    groups = _transcript_groups_for(student.id)
+    groups = _transcript_groups_for(student.id, published_only=g.user.role == "student")
     course_total = sum(len(group["rows"]) for group in groups)
     graded_total = sum(1 for group in groups for row in group["rows"] if row["graded"])
     return render_template(
@@ -472,7 +517,7 @@ def scores_add(course_id: int):
         ).all()
     }
 
-    saved, rejected = 0, []
+    saved, rejected, changed = 0, [], False
     for enrollment in enrollments:
         raw = (request.form.get(f"score_{enrollment.id}") or "").strip()
         if not raw:
@@ -489,6 +534,7 @@ def scores_add(course_id: int):
             continue
 
         record = existing.get((enrollment.id, exam_type))
+        changed |= record_change(enrollment, exam_type, record.score if record else None, value, "网页")
         if record is None:
             db.session.add(Score(enrollment_id=enrollment.id, exam_type=exam_type, score=value, updated_by=g.user.id))
         else:
@@ -496,12 +542,95 @@ def scores_add(course_id: int):
             record.updated_by = g.user.id
         saved += 1
 
+    if changed:
+        course.grades_published = False
     db.session.commit()
     if rejected:
         flash(f"已保存 {saved} 条「{exam_type}」成绩；{len(rejected)} 条未保存：{'；'.join(rejected)}。", "error")
     else:
         flash(f"已保存 {saved} 条「{exam_type}」成绩。", "success")
     return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type))
+
+
+@bp.post("/courses/<int:course_id>/scores/<int:enrollment_id>/clear")
+@role_required("admin", "teacher")
+@login_required
+def score_clear(course_id: int, enrollment_id: int):
+    course = db.get_or_404(Course, course_id)
+    if denial := guard_course_access(course):
+        return denial
+    enrollment = db.get_or_404(Enrollment, enrollment_id)
+    if enrollment.course_id != course.id:
+        abort(404)
+    exam_type = (request.form.get("exam_type") or "").strip()
+    if exam_type not in EXAM_TYPES:
+        abort(400)
+    record = db.session.scalar(select(Score).where(Score.enrollment_id == enrollment.id, Score.exam_type == exam_type))
+    if record:
+        record_change(enrollment, exam_type, record.score, None, "网页")
+        db.session.delete(record)
+        course.grades_published = False
+        db.session.commit()
+        flash(f"已清除「{exam_type}」成绩。", "success")
+    else:
+        flash(f"该生没有「{exam_type}」成绩。", "error")
+    return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type))
+
+
+@bp.post("/courses/<int:course_id>/publication")
+@role_required("admin", "teacher")
+@login_required
+def publication_update(course_id: int):
+    course = db.get_or_404(Course, course_id)
+    if denial := guard_course_access(course):
+        return denial
+    action = request.form.get("action")
+    if action not in ("publish", "unpublish"):
+        abort(400)
+    course.grades_published = action == "publish"
+    db.session.commit()
+    flash("成绩已发布。" if course.grades_published else "成绩已撤回。", "success")
+    return redirect(url_for("score.course_detail", course_id=course.id))
+
+
+@bp.get("/timetable")
+@role_required("student", "teacher")
+@login_required
+def timetable():
+    profile = g.user.student if g.user.role == "student" else g.user.teacher
+    courses = []
+    if profile:
+        stmt = select(Course).options(selectinload(Course.teacher))
+        if g.user.role == "student":
+            stmt = stmt.join(Enrollment, Enrollment.course_id == Course.id).where(Enrollment.student_id == profile.id)
+        else:
+            stmt = stmt.where(Course.teacher_id == profile.id)
+        courses = list(db.session.scalars(stmt.order_by(Course.semester.desc(), Course.code)).unique().all())
+
+    def semester_key(value):
+        prefix, separator, number = value.rpartition("-")
+        return (prefix, int(number)) if separator and number.isdigit() else (value, -1)
+
+    semesters = sorted({course.semester for course in courses}, key=semester_key, reverse=True)
+    semester = request.args.get("semester", semesters[0] if semesters else "")
+    week = request.args.get("week", default=1, type=int)
+    if week is None or not 1 <= week <= 20:
+        week = 1
+    days = [[] for _ in range(7)]
+    unscheduled = []
+    for course in courses:
+        if course.semester != semester:
+            continue
+        active = course.start_week <= week <= course.end_week
+        row = {"course": course, "active": active}
+        if course.weekday in range(1, 8) and course.class_start and course.class_end:
+            days[course.weekday - 1].append(row)
+        else:
+            unscheduled.append(row)
+    for day in days:
+        day.sort(key=lambda row: (row["course"].class_start, row["course"].code))
+    return render_template("score/timetable.html", profile=profile, semesters=semesters,
+                           semester=semester, week=week, days=days, unscheduled=unscheduled)
 
 
 __all__ = ["bp"]

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from flask import Blueprint, g, render_template
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from .decorators import ROLE_LABELS, login_required, role_label, role_required
 from .extensions import db
-from .models import Course, Enrollment, Score, Student, Teacher
+from .models import Course, Enrollment, Student, Teacher
 
 bp = Blueprint("report", __name__, url_prefix="/report")
 
@@ -59,92 +60,51 @@ def overview():
         course_stmt = course_stmt.where(Course.id.in_(scope_ids))
     courses = db.session.scalars(course_stmt).all()
 
-    # 2. 单课统计数据（一次分组查询算完）
-    stat_map, enrolled_map = {}, {}
-    if courses:
-        course_ids = [c.id for c in courses]
-        rows = db.session.execute(
-            select(
-                Enrollment.course_id,
-                func.count(func.distinct(Enrollment.id)),
-                func.count(Score.id),
-                func.avg(Score.score),
-                func.sum(case((Score.score >= PASS_SCORE, 1), else_=0)),
-            )
-            .select_from(Enrollment)
-            .outerjoin(Score, Score.enrollment_id == Enrollment.id)
-            .where(Enrollment.course_id.in_(course_ids))
-            .group_by(Enrollment.course_id)
-        ).all()
-        
-        for cid, enrolled, graded, avg_score, passed in rows:
-            g_cnt, p_cnt = int(graded or 0), int(passed or 0)
-            enrolled_map[cid] = int(enrolled or 0)
-            stat_map[cid] = {
-                "graded": g_cnt,
-                "average": round(float(avg_score), 2) if avg_score is not None else None,
-                "pass_rate": round(p_cnt / g_cnt * 100, 1) if g_cnt else 0.0,
-            }
+    # 所有统计共用同一组选课记录和课程加权总评。
+    enrollment_stmt = select(Enrollment).options(
+        selectinload(Enrollment.scores), selectinload(Enrollment.student)
+    ).where(Enrollment.course_id.in_([c.id for c in courses]))
+    if user.role == "student":
+        enrollment_stmt = enrollment_stmt.where(Enrollment.student_id == (user.student.id if user.student else -1))
+    enrollments = db.session.scalars(enrollment_stmt).all()
+    course_map = {course.id: course for course in courses}
+    enrolled_map = {course.id: 0 for course in courses}
+    values_by_course = {course.id: [] for course in courses}
+    values_by_class = {}
+    for enrollment in enrollments:
+        enrolled_map[enrollment.course_id] += 1
+        if user.role == "student" and not course_map[enrollment.course_id].grades_published:
+            continue
+        total = course_map[enrollment.course_id].weighted_total(
+            {score.exam_type: score.score for score in enrollment.scores}
+        )
+        if total is not None:
+            values_by_course[enrollment.course_id].append(total)
+            if user.role in ("admin", "teacher"):
+                values_by_class.setdefault(enrollment.student.class_name or "未分班", []).append(total)
+
+    def stats(values):
+        count = len(values)
+        return {
+            "graded": count,
+            "average": round(sum(values) / count, 2) if count else None,
+            "pass_rate": round(sum(value >= PASS_SCORE for value in values) / count * 100, 1) if count else 0.0,
+        }
 
     course_stats = [
-        {
-            "course": c,
-            "enrolled": enrolled_map.get(c.id, 0),
-            "graded": (s := stat_map.get(c.id, {})).get("graded", 0),
-            "average": s.get("average"),
-            "pass_rate": s.get("pass_rate", 0.0),
-        }
-        for c in courses
+        {"course": course, "enrolled": enrolled_map[course.id], **stats(values_by_course[course.id])}
+        for course in courses
     ]
-
-    # 3. 汇总口径（基于已录入成绩计算）
-    score_stmt = select(Score.score).join(Enrollment, Score.enrollment_id == Enrollment.id)
-    if scope_ids is not None:
-        score_stmt = score_stmt.where(Enrollment.course_id.in_(scope_ids))
-
-    sub = score_stmt.subquery()
-    graded_total, avg_total = db.session.execute(
-        select(func.count(sub.c.score), func.avg(sub.c.score))
-    ).one()
-
-    graded_total = int(graded_total or 0)
-    passed_total = int(db.session.scalar(select(func.count()).select_from(sub).where(sub.c.score >= PASS_SCORE)) or 0)
-
-    # 4. R9 图表数据：分数段分布 + 各课程平均分（无成绩的课程不进图）
-    score_values = list(db.session.scalars(score_stmt).all())
+    score_values = [value for values in values_by_course.values() for value in values]
+    totals = stats(score_values)
     distribution = _distribution(score_values)
     course_chart = [
         {"label": s["course"].code, "name": s["course"].name, "average": s["average"]}
         for s in course_stats if s["average"] is not None
     ]
 
-    # 5. R9 班级排名：admin 全校 / teacher 自授课程；学生视角不提供（只看本人无排名意义）
-    class_ranking: list[dict] = []
-    if user.role in ("admin", "teacher"):
-        class_stmt = (
-            select(
-                Student.class_name,
-                func.count(Score.id),
-                func.avg(Score.score),
-                func.sum(case((Score.score >= PASS_SCORE, 1), else_=0)),
-            )
-            .select_from(Score)
-            .join(Enrollment, Score.enrollment_id == Enrollment.id)
-            .join(Student, Enrollment.student_id == Student.id)
-            .group_by(Student.class_name)
-        )
-        if scope_ids is not None:
-            class_stmt = class_stmt.where(Enrollment.course_id.in_(scope_ids or [NO_COURSE_ID]))
-        class_ranking = [
-            {
-                "class_name": class_name or "未分班",
-                "graded": int(graded or 0),
-                "average": round(float(avg), 2) if avg is not None else None,
-                "pass_rate": round(int(passed or 0) / int(graded or 1) * 100, 1) if graded else 0.0,
-            }
-            for class_name, graded, avg, passed in db.session.execute(class_stmt).all()
-        ]
-        class_ranking.sort(key=lambda r: (-(r["average"] if r["average"] is not None else -1), r["class_name"]))
+    class_ranking = [{"class_name": name, **stats(values)} for name, values in values_by_class.items()]
+    class_ranking.sort(key=lambda r: (-r["average"], r["class_name"]))
 
     # 4. 人数维度统计
     if user.role == "admin":
@@ -163,9 +123,7 @@ def overview():
         "courses": len(courses),
         "students": student_count,
         "teachers": teacher_count,
-        "graded": graded_total,
-        "average": round(float(avg_total), 2) if avg_total is not None else None,
-        "pass_rate": round(passed_total / graded_total * 100, 1) if graded_total else 0.0,
+        **totals,
         "pass_score": PASS_SCORE,
     }
 

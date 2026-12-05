@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}我的课表 · {{ system_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='timetable.css') }}">{% endblock %}
+{% block content %}
+<main class="timetable">
+    <h1>我的课表</h1>
+    <p>查看所选学期的课程。亮色表示所选周有课，灰色表示其他周上课。</p>
+    {% if not profile %}
+    <p class="timetable-empty">当前账号没有关联的{{ '学生' if g.user.role == 'student' else '教师' }}档案，请联系管理员。</p>
+    {% elif not semesters %}
+    <p class="timetable-empty">{{ '还没有选课记录。' if g.user.role == 'student' else '还没有授课课程。' }}</p>
+    {% else %}
+    <form class="timetable-filter" method="get">
+        <label>学期 <select name="semester">{% for item in semesters %}<option value="{{ item }}" {% if item == semester %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+        <label>周次 <select name="week">{% for number in range(1, 21) %}<option value="{{ number }}" {% if number == week %}selected{% endif %}>第 {{ number }} 周</option>{% endfor %}</select></label>
+        <button class="btn btn-primary" type="submit">查看</button>
+    </form>
+    <p>当前查看：{{ semester }} · 第 {{ week }} 周</p>
+    {% if semester not in semesters %}
+    <p class="timetable-empty">该学期没有你的课程，请选择已有学期。</p>
+    {% else %}
+    {% macro card(row) %}
+    {% set course = row.course %}
+    <article class="timetable-card {{ 'is-active' if row.active else 'is-inactive' }}">
+        <strong>{{ course.name }}</strong><span>{{ '本周有课' if row.active else '本周无课' }}</span>
+        <div>{% if course.weekday in range(1, 8) %}星期{{ ['一', '二', '三', '四', '五', '六', '日'][course.weekday - 1] }} {% endif %}{% if course.class_start and course.class_end %}{{ course.class_start.strftime('%H:%M') }}–{{ course.class_end.strftime('%H:%M') }}{% else %}时间未安排{% endif %}</div>
+        <div>地点：{{ course.location or '待安排' }}</div>
+        <div>教师：{{ course.teacher.name if course.teacher else '待安排' }}</div>
+        <div>第 {{ course.start_week }}–{{ course.end_week }} 周</div>
+    </article>
+    {% endmacro %}
+    <div class="timetable-days">
+        {% for day in days %}
+        <section class="timetable-day"><h2>星期{{ ['一', '二', '三', '四', '五', '六', '日'][loop.index0] }}</h2>
+            {% for row in day %}{{ card(row) }}{% else %}<p class="timetable-day-empty">暂无课程</p>{% endfor %}
+        </section>
+        {% endfor %}
+    </div>
+    <section class="timetable-unscheduled"><h2>时间未安排</h2>
+        <div class="timetable-unscheduled-list">{% for row in unscheduled %}{{ card(row) }}{% else %}<p>没有时间未安排的课程。</p>{% endfor %}</div>
+    </section>
+    {% endif %}
+    {% endif %}
+</main>
+{% endblock %}

@@ -18,7 +18,7 @@
 
         <p class="tle-page__meta">
             已选 <strong>{{ selected_count }}</strong> 门 · 同一门课不能重复选 ·
-            容量为 <code>0</code> 表示不限容量 · 已出成绩的课程不能退课
+            容量为 <code>0</code> 表示不限容量 · 按学期计算学分上限 · 已录入成绩的课程不能退课
         </p>
 
         <form class="filter-bar" method="get" action="{{ url_for('score.enroll_courses') }}">
@@ -53,7 +53,7 @@
                     {% for row in rows %}
                     <tr>
                         <td><code>{{ row.course.code }}</code></td>
-                        <td>{{ row.course.name }}</td>
+                        <td>{{ row.course.name }}<br><span class="hint">第 {{ row.course.start_week }}–{{ row.course.end_week }} 周 · {% if row.course.weekday in range(1, 8) and row.course.class_start and row.course.class_end %}星期{{ '一二三四五六日'[row.course.weekday - 1] }} {{ row.course.class_start.strftime('%H:%M') }}–{{ row.course.class_end.strftime('%H:%M') }}{% else %}时间待安排{% endif %} · {{ row.course.location or '地点待安排' }}{% if row.course.prerequisite %} · 先修：{{ row.course.prerequisite.name }}{% endif %}<br>选课：{{ row.course.enrollment_start.strftime('%Y-%m-%d %H:%M') if row.course.enrollment_start else '不限开始' }} 至 {{ row.course.enrollment_end.strftime('%Y-%m-%d %H:%M') if row.course.enrollment_end else '不限结束' }}</span></td>
                         <td>{{ row.course.teacher.name if row.course.teacher else '待安排' }}</td>
                         <td>{{ row.course.semester }}</td>
                         <td>{{ row.course.credit }} / {{ row.course.hours }}</td>
@@ -64,6 +64,7 @@
                         <td>
                             {% if row.my_enrollment %}<span class="yes">已选</span>
                             {% elif row.is_full %}<span class="no">已满</span>
+                            {% elif row.rule_error %}<span class="no">{{ row.rule_error }}</span>
                             {% else %}<span class="hint">可选</span>{% endif %}
                         </td>
                         <td>
@@ -77,6 +78,8 @@
                             </form>
                             {% elif row.is_full %}
                             <span class="hint">名额已满</span>
+                            {% elif row.rule_error %}
+                            <span class="hint">暂不可选</span>
                             {% else %}
                             <form class="inline" method="post" action="{{ url_for('score.enroll', course_id=row.course.id) }}">
                                 {{ action_form.csrf_token }}

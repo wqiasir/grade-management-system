@@ -1,0 +1,93 @@
+.nav-menu {
+    position: relative;
+}
+
+.nav-menu__toggle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 14px;
+    border: 1px solid #d5ddec;
+    background: #f7f9fe;
+    color: #173574;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.nav-menu__toggle::-webkit-details-marker { display: none; }
+.nav-menu__toggle:hover, .nav-menu[open] .nav-menu__toggle {
+    border-color: rgb(var(--site-spot));
+    background: #edf3ff;
+}
+.nav-menu__toggle:focus-visible {
+    outline: 3px solid rgb(var(--site-spot));
+    outline-offset: 3px;
+}
+.nav-menu[open] .nav-menu__toggle span { transform: rotate(180deg); }
+
+.nav-menu__panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    width: min(440px, calc(100vw - 28px));
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+    padding: 20px;
+    border: 1px solid #dce3ef;
+    background: #fff;
+    box-shadow: 0 16px 40px rgba(20, 42, 83, .16);
+}
+.nav-menu__heading {
+    margin: 0 0 14px;
+    color: #697994;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .12em;
+}
+.nav-menu__links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.nav-menu__links a {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 1px solid #e3e9f2;
+    background: #f9fafe;
+    color: #253650;
+    font-size: 14px;
+    text-decoration: none;
+    transition: border-color .15s, background-color .15s, color .15s;
+}
+.nav-menu__links a span { color: #99a8bd; }
+.nav-menu__links a:hover, .nav-menu__links a[aria-current="page"] {
+    border-color: #9cb7f4;
+    background: #edf3ff;
+    color: rgb(var(--site-spot));
+}
+.nav-menu__links a[aria-current="page"] { font-weight: 600; }
+.nav-menu__links a:hover span, .nav-menu__links a[aria-current="page"] span { color: rgb(var(--site-spot)); }
+
+@media (max-width: 899px) {
+    .site-nav__inner { gap: 8px 12px; padding-top: 8px; padding-bottom: 8px; }
+    .site-nav__brand { padding: 4px 0; }
+    .site-nav__user { padding: 4px 0; flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 519px) {
+    .site-nav__inner { position: relative; }
+    .nav-menu { position: static; }
+    .nav-menu__panel { top: 100%; left: 14px; }
+    .site-nav__user { width: 100%; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .nav-menu__links a { transition: none; }
+}

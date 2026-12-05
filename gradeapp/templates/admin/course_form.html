@@ -31,6 +31,23 @@
                 {{ form_row(form.capacity, '容量', true, '填 0 表示不限容量；正数表示最多可选的人数。', type='number', min='0', max='10000', placeholder='例如：60') }}
             </div>
 
+            <p class="hint">选课时间使用服务器本地时间，留空表示该边界不限；上课时间按每周重复计算，留空表示未安排。</p>
+            <div class="tle-form__row tle-form__row--2">
+                {{ form_row(form.enrollment_start, '选课开始时间', type='datetime-local') }}
+                {{ form_row(form.enrollment_end, '选课结束时间', type='datetime-local') }}
+            </div>
+            <div class="tle-form__row tle-form__row--2">
+                {{ form_row(form.weekday, '上课星期') }}
+                {{ form_row(form.location, '上课地点') }}
+                {{ form_row(form.class_start, '上课开始时间', type='time') }}
+                {{ form_row(form.class_end, '上课结束时间', type='time') }}
+            </div>
+            <div class="tle-form__row tle-form__row--2">
+                {{ form_row(form.start_week, '开始周次', true, type='number', min='1', max='20') }}
+                {{ form_row(form.end_week, '结束周次', true, type='number', min='1', max='20') }}
+            </div>
+            {{ form_row(form.prerequisite_id, '先修课程') }}
+
             {{ form_actions(url_for('admin.course_list')) }}
         </form>
     </div>

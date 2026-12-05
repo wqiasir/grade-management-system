@@ -139,6 +139,7 @@ ROUTES: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("课程管理-新增页", "/admin/courses/create", frozenset({"admin"})),
     # 第 6 节「课程信息」「统计报表」：三种角色都能进，但范围不同（范围由各自测试覆盖）
     ("我的课程", "/score/my-courses", frozenset({"admin", "teacher", "student"})),
+    ("我的课表", "/score/timetable", frozenset({"teacher", "student"})),
     # 第 6 节「选课 / 退课」：学生自主选课页；管理员/教师没有"给自己选课"的场景
     # （管理员的代选入口在课程名单页内，属于写操作，见 tests/test_score.py）
     ("选课页", "/score/enroll", frozenset({"student"})),
@@ -699,8 +700,12 @@ def test_report_scopes_data_by_role(
 
     my_student = make_student("s_mine", sno="S1001")
     other_student = make_student("s_other", sno="S1002")
-    enroll(my_student, own_course, score=90)
-    enroll(other_student, other_course, score=30)
+    mine_enrollment = enroll(my_student, own_course, score=90)
+    other_enrollment = enroll(other_student, other_course, score=30)
+    for enrollment, value in ((mine_enrollment, 90), (other_enrollment, 30)):
+        for exam_type in ("平时", "期中"):
+            db.session.add(Score(enrollment_id=enrollment.id, exam_type=exam_type, score=value))
+    db.session.commit()
 
     # 管理员：全校范围，能看到两门课；两条成绩 90 / 30 → 平均分 60.0、及格率 50.0%
     login(client, "admin1")
@@ -804,6 +809,7 @@ ROUTE_COVERAGE_INVENTORY: dict[str, str] = {
     "/admin/courses/<int:course_id>/edit": "tests/test_teacher_course.py / test_student.py（编辑与容量）",
     "/admin/courses/<int:course_id>/delete": "tests/test_teacher_course.py（级联删除）",
     "/score/my-courses": "权限矩阵（三角色，范围不同）",
+    "/score/timetable": "权限矩阵及 tests/test_timetable.py（教师、学生及数据隔离）",
     "/score/enroll": "权限矩阵（仅 student）",
     "/score/enroll/<int:course_id>": "tests/test_score.py（POST 选课）",
     "/score/enrollments/<int:enrollment_id>/drop": "tests/test_score.py（POST 退课）",

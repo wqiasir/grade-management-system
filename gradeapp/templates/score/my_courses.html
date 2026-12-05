@@ -51,7 +51,7 @@
                         <td>{{ row.course.semester }}</td>
                         <td>{{ row.course.credit }} / {{ row.course.hours }}</td>
                         <td>{{ row.enrolled }} / {{ row.course.capacity if row.course.capacity > 0 else '不限' }}</td>
-                        <td>{{ row.my_score_count if is_student else row.graded }}</td>
+                        <td>{{ (row.my_score_count if row.course.grades_published else '未发布') if is_student else row.graded }}</td>
                         <td>
                             <div class="row-actions">
                                 <a class="btn btn-ghost btn-sm" href="{{ url_for('score.course_detail', course_id=row.course.id) }}">{{ '课程详情' if is_student else '查看名单' }}</a>

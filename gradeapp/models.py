@@ -1,7 +1,7 @@
 """数据模型（第 5 节，已冻结的 6 张表）。"""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, time
 from typing import Optional
 
 from sqlalchemy import (
@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Time,
     UniqueConstraint,
     func,
     select,
@@ -114,6 +115,7 @@ class Teacher(db.Model):
 class Course(db.Model):
     __tablename__ = "course"
     __table_args__ = (
+        CheckConstraint("start_week >= 1 AND end_week <= 20 AND start_week <= end_week", name="ck_course_weeks"),
         CheckConstraint("weight_regular >= 0 AND weight_regular <= 100", name="ck_course_weight_regular"),
         CheckConstraint("weight_midterm >= 0 AND weight_midterm <= 100", name="ck_course_weight_midterm"),
         CheckConstraint("weight_final >= 0 AND weight_final <= 100", name="ck_course_weight_final"),
@@ -134,9 +136,29 @@ class Course(db.Model):
     weight_regular: Mapped[int] = mapped_column(Integer, nullable=False, default=30, server_default="30")
     weight_midterm: Mapped[int] = mapped_column(Integer, nullable=False, default=30, server_default="30")
     weight_final: Mapped[int] = mapped_column(Integer, nullable=False, default=40, server_default="40")
+    grades_published: Mapped[bool] = mapped_column(default=True, server_default="1", nullable=False)
+    enrollment_start: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    enrollment_end: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    weekday: Mapped[Optional[int]] = mapped_column(Integer)
+    start_week: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    end_week: Mapped[int] = mapped_column(Integer, nullable=False, default=20, server_default="20")
+    class_start: Mapped[Optional[time]] = mapped_column(Time)
+    class_end: Mapped[Optional[time]] = mapped_column(Time)
+    location: Mapped[Optional[str]] = mapped_column(String(128))
+    prerequisite_id: Mapped[Optional[int]] = mapped_column(ForeignKey("course.id"))
 
     teacher: Mapped[Optional["Teacher"]] = relationship(back_populates="courses")
     enrollments: Mapped[list["Enrollment"]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    prerequisite: Mapped[Optional["Course"]] = relationship(remote_side=[id])
+
+    def schedule_overlaps(self, other: "Course") -> bool:
+        return bool(
+            self.semester == other.semester and self.weekday and self.weekday == other.weekday
+            and self.class_start and self.class_end and other.class_start and other.class_end
+            and self.class_start < other.class_end and other.class_start < self.class_end
+            and (self.start_week if self.start_week is not None else 1) <= (other.end_week if other.end_week is not None else 20)
+            and (other.start_week if other.start_week is not None else 1) <= (self.end_week if self.end_week is not None else 20)
+        )
 
     @property
     def weights(self) -> dict[str, int]:
@@ -198,7 +220,24 @@ class Score(db.Model):
         return f"<Score enrollment={self.enrollment_id} {self.exam_type}={self.score}>"
 
 
-MODELS: tuple[type[db.Model], ...] = (User, Student, Teacher, Course, Enrollment, Score)
+class ScoreChange(db.Model):
+    __tablename__ = "score_change"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    enrollment_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    student_sno: Mapped[str] = mapped_column(String(32), nullable=False)
+    student_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    exam_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    old_score: Mapped[Optional[float]] = mapped_column(Float)
+    new_score: Mapped[Optional[float]] = mapped_column(Float)
+    actor_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+MODELS: tuple[type[db.Model], ...] = (User, Student, Teacher, Course, Enrollment, Score, ScoreChange)
 
 __all__ = [
     "ROLES",
@@ -212,5 +251,6 @@ __all__ = [
     "Course",
     "Enrollment",
     "Score",
+    "ScoreChange",
     "utcnow",
 ]

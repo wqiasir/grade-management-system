@@ -16,8 +16,8 @@ MENU_ITEMS: tuple[dict[str, Any], ...] = (
     {"key": "rosters", "label": "选课名单", "endpoint": "score.my_courses", "roles": ("admin",)},
     {"key": "enroll", "label": "选课", "endpoint": "score.enroll_courses", "roles": ("student",)},
     {"key": "my_courses", "label": "我的课程", "endpoint": "score.my_courses", "roles": ("teacher", "student")},
+    {"key": "timetable", "label": "我的课表", "endpoint": "score.timetable", "roles": ("teacher", "student")},
     {"key": "report", "label": "统计报表", "endpoint": "report.overview", "roles": ("admin", "teacher", "student")},
-    {"key": "grade_entry", "label": "成绩录入", "endpoint": "score.my_courses", "roles": ("admin", "teacher")},
     {"key": "my_scores", "label": "我的成绩", "endpoint": "score.my_scores", "roles": ("student",)},
     {"key": "excel", "label": "Excel 导入导出", "endpoint": "excel.excel_guide", "roles": ("admin",)},
     # R10 起 12 轮计划的导航项已全部实现，不再有灰显占位

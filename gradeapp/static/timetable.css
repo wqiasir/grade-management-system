@@ -1,0 +1,17 @@
+.timetable { max-width: 1500px; margin: 0 auto; }
+.timetable-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1.5rem 0; }
+.timetable-filter label { display: grid; gap: .4rem; font-weight: 600; }
+.timetable-filter select { padding: .55rem; max-width: 100%; }
+.timetable-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .6rem; }
+.timetable-day { min-width: 0; background: #f3f6fa; border-radius: .7rem; padding: .6rem; }
+.timetable-day h2, .timetable-unscheduled h2 { font-size: 1rem; margin: .3rem 0 .8rem; }
+.timetable-card { overflow-wrap: anywhere; border-radius: .5rem; padding: .7rem; margin-bottom: .6rem; font-size: .88rem; line-height: 1.5; }
+.timetable-card strong, .timetable-card span { display: block; }
+.timetable-card span { font-size: .78rem; font-weight: 600; margin: .2rem 0; }
+.timetable-card.is-active { background: #dbeafe; border-left: 4px solid #2563eb; color: #173967; }
+.timetable-card.is-inactive { background: #e5e7eb; border-left: 4px solid #9ca3af; color: #4b5563; }
+.timetable-day-empty { color: #64748b; font-size: .85rem; }
+.timetable-empty, .timetable-unscheduled { margin-top: 1.5rem; }
+.timetable-unscheduled-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .6rem; }
+@media (max-width: 900px) { .timetable-days { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .timetable-days { grid-template-columns: 1fr; } }

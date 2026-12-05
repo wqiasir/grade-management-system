@@ -56,7 +56,7 @@ def dashboard_context(user: Any) -> dict:
         
         # 学生面板统计
         base["enrolled_mine"] = _count(Enrollment, Enrollment.student_id == student_id)
-        base["graded_mine"] = int(db.session.scalar(select(func.count()).select_from(Score).join(Enrollment, Score.enrollment_id == Enrollment.id).where(Enrollment.student_id == student_id)) or 0)
+        base["graded_mine"] = int(db.session.scalar(select(func.count()).select_from(Score).join(Enrollment, Score.enrollment_id == Enrollment.id).join(Course, Enrollment.course_id == Course.id).where(Enrollment.student_id == student_id, Course.grades_published.is_(True))) or 0)
         base["stats"] = {"course": base["enrolled_mine"], "graded": base["graded_mine"]}
     else:
         return base  # 未登录或其他情况返回空 base
@@ -81,7 +81,7 @@ def dashboard_context(user: Any) -> dict:
         ).all())
 
         base["course_rows"] = [
-            {"course": c, "enrolled": enrolled_map.get(c.id, 0), "graded": graded_map.get(c.id, 0)}
+            {"course": c, "enrolled": enrolled_map.get(c.id, 0), "graded": graded_map.get(c.id, 0) if role != "student" or c.grades_published else 0}
             for c in courses
         ]
 

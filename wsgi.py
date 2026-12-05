@@ -10,6 +10,12 @@
 
 密钥与端口等配置从环境变量 / .env 注入，见 .env.example。
 """
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+
 from gradeapp import create_app
 
 app = create_app()

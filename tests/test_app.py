@@ -15,7 +15,7 @@ from gradeapp import SCHOOL_NAME, SYSTEM_NAME, __version__, create_app
 from gradeapp.extensions import db
 from gradeapp.models import MODELS, Course, Enrollment, Score, Student, Teacher, User
 
-EXPECTED_TABLES = {"user", "student", "teacher", "course", "enrollment", "score"}
+EXPECTED_TABLES = {"user", "student", "teacher", "course", "enrollment", "score", "score_change"}
 
 
 # --------------------------------------------------------------------------- #
@@ -59,10 +59,10 @@ def test_branding_is_the_hdu_cs_system(client: FlaskClient, app: Flask) -> None:
 # --------------------------------------------------------------------------- #
 # 数据模型：6 张表与冻结的设计
 # --------------------------------------------------------------------------- #
-def test_models_declare_exactly_six_tables(app: Flask) -> None:
+def test_models_declare_expected_tables(app: Flask) -> None:
     assert {model.__tablename__ for model in MODELS} == EXPECTED_TABLES
-    assert len(MODELS) == 6
-    # conftest 已 create_all，实际库里也应存在这 6 张表
+    assert len(MODELS) == len(EXPECTED_TABLES)
+    # conftest 已 create_all，实际库里也应存在这些表
     assert EXPECTED_TABLES <= set(inspect(db.engine).get_table_names())
 
 
@@ -75,9 +75,13 @@ def test_expected_columns_exist(app: Flask) -> None:
         "course": {
             "id", "code", "name", "credit", "hours", "teacher_id", "semester", "capacity",
             "weight_regular", "weight_midterm", "weight_final",
+            "prerequisite_id", "enrollment_start", "enrollment_end", "weekday", "class_start", "class_end",
+            "location", "grades_published", "start_week", "end_week",
         },
         "enrollment": {"id", "student_id", "course_id", "enrolled_at"},
         "score": {"id", "enrollment_id", "exam_type", "score", "updated_by", "updated_at"},
+        "score_change": {"id", "course_id", "enrollment_id", "student_sno", "student_name", "exam_type",
+                         "old_score", "new_score", "actor_id", "actor_name", "source", "created_at"},
     }
     inspector = inspect(db.engine)
     for table, expected in expected_columns.items():

@@ -5,7 +5,7 @@ from typing import Any
 from datetime import datetime
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 from flask_wtf import FlaskForm
-from wtforms import FloatField, IntegerField, PasswordField, SelectField, StringField
+from wtforms import DateTimeLocalField, FloatField, IntegerField, PasswordField, SelectField, StringField, TimeField
 from wtforms.validators import DataRequired, InputRequired, Length, NumberRange, Optional, Regexp, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
@@ -105,6 +105,82 @@ class CourseForm(FlaskForm):
     semester = StringField("开课学期", validators=[DataRequired("开课学期不能为空"), Length(max=32, message="学期不能超过32位"), Regexp(r"^\d{4}-\d{4}-\d{1,2}$", message="学期格式应为 年份-年份-序号，如 2025-2026-1")])
     capacity = IntegerField("容量", validators=[InputRequired("容量不能为空"), NumberRange(0, 10000)])
     teacher_id = SelectField("授课教师", coerce=int, choices=[], validators=[Optional()])
+    enrollment_start = DateTimeLocalField("选课开始时间", format="%Y-%m-%dT%H:%M", validators=[Optional()])
+    enrollment_end = DateTimeLocalField("选课结束时间", format="%Y-%m-%dT%H:%M", validators=[Optional()])
+    weekday = SelectField("上课星期", coerce=int, default=0, choices=[(0, "未安排")] + [(i, f"星期{label}") for i, label in enumerate("一二三四五六日", 1)])
+    start_week = IntegerField("开始周次", default=1, validators=[DataRequired("请填写开始周次"), NumberRange(1, 20, message="周次须在 1 到 20 之间。")])
+    end_week = IntegerField("结束周次", default=20, validators=[DataRequired("请填写结束周次"), NumberRange(1, 20, message="周次须在 1 到 20 之间。")])
+    class_start = TimeField("上课开始时间", validators=[Optional()])
+    class_end = TimeField("上课结束时间", validators=[Optional()])
+    location = StringField("上课地点", validators=[Optional(), Length(max=128)])
+    prerequisite_id = SelectField("先修课程", coerce=int, default=0, choices=[])
+
+    def validate(self, extra_validators=None):
+        if not super().validate(extra_validators):
+            return False
+        valid = True
+        if self.start_week.data > self.end_week.data:
+            self.end_week.errors.append("结束周次不能早于开始周次。")
+            valid = False
+        if self.enrollment_start.data and self.enrollment_end.data and self.enrollment_start.data >= self.enrollment_end.data:
+            self.enrollment_end.errors.append("选课结束时间必须晚于开始时间。")
+            valid = False
+        schedule = (bool(self.weekday.data), bool(self.class_start.data), bool(self.class_end.data))
+        if any(schedule) and (not all(schedule) or self.class_start.data >= self.class_end.data):
+            self.class_end.errors.append("请完整填写星期及有效的上课起止时间。")
+            valid = False
+        return valid
+
+
+def _course_rules(form, course):
+    course.enrollment_start = form.enrollment_start.data
+    course.enrollment_end = form.enrollment_end.data
+    course.weekday = form.weekday.data or None
+    course.start_week = form.start_week.data
+    course.end_week = form.end_week.data
+    course.class_start = form.class_start.data
+    course.class_end = form.class_end.data
+    course.location = (form.location.data or "").strip() or None
+    course.prerequisite_id = form.prerequisite_id.data or None
+
+
+def _rule_choices(form, course=None):
+    form.prerequisite_id.choices = [(0, "无先修课程")] + [
+        (c.id, f"{c.code} {c.name}") for c in db.session.scalars(select(Course).order_by(Course.code))
+        if course is None or c.id != course.id
+    ]
+    if course:
+        for field in ("start_week", "end_week"):
+            if request.method == "POST" and field not in request.form:
+                getattr(form, field).data = getattr(course, field)
+        if request.method == "GET" or "weekday" not in request.form:
+            form.weekday.data = course.weekday or 0
+        if request.method == "GET" or "prerequisite_id" not in request.form:
+            form.prerequisite_id.data = course.prerequisite_id or 0
+
+
+def _schedule_error(form, course=None):
+    candidate = Course(semester=form.semester.data.strip(), weekday=form.weekday.data or None,
+                       class_start=form.class_start.data, class_end=form.class_end.data,
+                       start_week=form.start_week.data, end_week=form.end_week.data)
+    teacher_id = form.teacher_id.data or None
+    if course and (candidate.semester, candidate.weekday, candidate.class_start, candidate.class_end,
+                   candidate.start_week, candidate.end_week, teacher_id) == (
+                   course.semester, course.weekday, course.class_start, course.class_end,
+                   course.start_week, course.end_week, course.teacher_id):
+        return None
+    if not candidate.weekday:
+        return None
+    others = db.session.scalars(select(Course).where(Course.semester == candidate.semester)).all()
+    student_ids = {entry.student_id for entry in course.enrollments} if course else set()
+    for other in others:
+        if course and other.id == course.id or not candidate.schedule_overlaps(other):
+            continue
+        if teacher_id and other.teacher_id == teacher_id:
+            return f"授课教师的时间与课程 [{other.code}] {other.name} 冲突。"
+        if student_ids and any(entry.student_id in student_ids for entry in other.enrollments):
+            return f"已选学生的时间与课程 [{other.code}] {other.name} 冲突。"
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -324,12 +400,17 @@ def course_list():
 def course_create():
     form = CourseForm()
     form.teacher_id.choices = _teacher_choices()
+    _rule_choices(form)
     if form.validate_on_submit():
         code = form.code.data.strip()
         if db.session.scalar(select(Course).where(Course.code == code)):
             flash(f"课程代码 '{code}' 已存在！", "error")
+        elif error := _schedule_error(form):
+            flash(error, "error")
         else:
             course = Course(code=code, name=form.name.data.strip(), credit=form.credit.data, hours=form.hours.data, teacher_id=form.teacher_id.data or None, semester=form.semester.data.strip(), capacity=form.capacity.data)
+            course.grades_published = False
+            _course_rules(form, course)
             db.session.add(course)
             db.session.commit()
             flash(f"课程 [{code}] 创建成功！", "success")
@@ -343,15 +424,25 @@ def course_edit(course_id: int):
     course = db.get_or_404(Course, course_id)
     form = CourseForm(obj=course)
     form.teacher_id.choices = _teacher_choices()
+    _rule_choices(form, course)
     if request.method == "GET":
         form.teacher_id.data = course.teacher_id or 0
 
     if form.validate_on_submit():
         new_code = form.code.data.strip()
+        prerequisite = db.session.get(Course, form.prerequisite_id.data) if form.prerequisite_id.data else None
+        seen = {course.id}
+        while prerequisite and prerequisite.id not in seen:
+            seen.add(prerequisite.id)
+            prerequisite = prerequisite.prerequisite
         if new_code != course.code and db.session.scalar(select(Course).where(Course.code == new_code, Course.id != course.id)):
             flash(f"课程代码 '{new_code}' 已被其他课程占用！", "error")
+        elif prerequisite:
+            flash("先修课程不能形成循环。", "error")
         elif form.capacity.data > 0 and form.capacity.data < (enrolled := len(course.enrollments)):
             flash(f"容量不能小于当前已选人数（{enrolled} 人）！", "error")
+        elif error := _schedule_error(form, course):
+            flash(error, "error")
         else:
             course.code = new_code
             course.name = form.name.data.strip()
@@ -360,6 +451,7 @@ def course_edit(course_id: int):
             course.teacher_id = form.teacher_id.data or None
             course.semester = form.semester.data.strip()
             course.capacity = form.capacity.data
+            _course_rules(form, course)
             
             db.session.commit()
             flash(f"课程 [{new_code}] 更新成功！", "success")

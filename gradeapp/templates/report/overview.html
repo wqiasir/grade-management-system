@@ -30,8 +30,8 @@
                 <div class="stat"><span class="stat-num">{{ summary.pass_rate }}%</span><span class="stat-label">及格率</span></div>
             </div>
             <p class="hint">
-                平均分为已录入成绩的算术平均（保留 2 位）；及格率为成绩不低于 {{ summary.pass_score }} 分的条数占成绩总条数的比例（保留 1 位）。
-                没有成绩的课程不计入平均分，及格率显示为 0%。
+                统计单位为一名学生的一门课程的加权总评：平时、期中、期末按该课程占比计算并保留 1 位小数；三项缺任一项时不计入统计（即使该项占比为 0）。
+                平均分是总评的算术平均（保留 2 位）；及格率为总评不低于 {{ summary.pass_score }} 分的比例（保留 1 位）。无完整总评时平均分显示为 —，及格率为 0%。
             </p>
         </section>
 
@@ -40,7 +40,7 @@
             <div class="tle-table-wrapper">
                 <table class="grid">
                     <thead>
-                        <tr><th>课程</th><th>学期</th><th>选课人数</th><th>成绩条数</th><th>平均分</th><th>及格率</th></tr>
+                        <tr><th>课程</th><th>学期</th><th>{{ '本人选课数' if g.user.role == 'student' else '选课人数' }}</th><th>总评条数</th><th>总评平均分</th><th>及格率</th></tr>
                     </thead>
                     <tbody>
                         {% for row in course_stats %}
