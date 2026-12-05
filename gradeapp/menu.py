@@ -19,6 +19,7 @@ MENU_ITEMS: tuple[dict[str, Any], ...] = (
     {"key": "timetable", "label": "我的课表", "endpoint": "score.timetable", "roles": ("teacher", "student")},
     {"key": "report", "label": "统计报表", "endpoint": "report.overview", "roles": ("admin", "teacher", "student")},
     {"key": "my_scores", "label": "我的成绩", "endpoint": "score.my_scores", "roles": ("student",)},
+    {"key": "grade_reviews", "label": "成绩复查", "endpoint": "grade_review.index", "roles": ("admin", "teacher", "student")},
     {"key": "excel", "label": "Excel 导入导出", "endpoint": "excel.excel_guide", "roles": ("admin",)},
     # R10 起 12 轮计划的导航项已全部实现，不再有灰显占位
     #预计新增功能：邮件发送功能、管理员&教师公告功能、

@@ -820,6 +820,7 @@ ROUTE_COVERAGE_INVENTORY: dict[str, str] = {
     "/score/courses/<int:course_id>/export": "tests/test_excel.py（导出）",
     "/score/courses/<int:course_id>/import": "tests/test_excel.py（导入）",
     "/score/my-scores": "权限矩阵（仅 student）",
+    "/grade-reviews/": "tests/test_grade_review.py（复查记录权限）",
     "/score/my-scores/export": "tests/test_excel.py（学生成绩单导出）",
     "/score/courses/<int:course_id>/export-pdf": "tests/test_pdf.py（课程成绩表 PDF 导出）",
     "/score/my-scores/export-pdf": "tests/test_pdf.py（学生成绩单 PDF 导出）",

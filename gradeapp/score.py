@@ -21,8 +21,9 @@ from .decorators import (
     role_required,
 )
 from .extensions import db
-from .models import DEFAULT_WEIGHTS, EXAM_TYPES, WEIGHT_FIELDS, Course, Enrollment, Score, ScoreChange, Student
+from .models import DEFAULT_WEIGHTS, EXAM_TYPES, WEIGHT_FIELDS, Course, Enrollment, GradeReview, Score, ScoreChange, Student, utcnow
 from .score_changes import record_change
+from .review_lock import lock_row
 
 bp = Blueprint("score", __name__, url_prefix="/score")
 
@@ -255,7 +256,9 @@ def enroll(course_id: int):
 @role_required("admin", "student")
 @login_required
 def drop_enrollment(enrollment_id: int):
-    enrollment = db.get_or_404(Enrollment, enrollment_id)
+    enrollment = lock_row(Enrollment, enrollment_id)
+    if enrollment is None:
+        abort(404)
     course = enrollment.course
     code, name = (course.code, course.name) if course else ("?", "?")
 
@@ -268,6 +271,11 @@ def drop_enrollment(enrollment_id: int):
         flash(f"课程 [{code}] {name} 已有成绩，已出成绩的课程不允许退课。", "error")
         return redirect(return_url)
 
+    review = db.session.scalar(select(GradeReview).where(GradeReview.pending_enrollment_id == enrollment.id).with_for_update().execution_options(populate_existing=True))
+    if review:
+        review.status, review.pending_enrollment_id = "completed", None
+        review.response, review.handler_name, review.handled_at = "选课记录已删除，申请关闭。", "系统", utcnow()
+        db.session.flush()
     db.session.delete(enrollment)
     db.session.commit()
     flash(f"已退选课程 [{code}] {name}。", "success")

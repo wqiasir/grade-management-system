@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header %}
+{% block title %}成绩复查 · {{ system_name }}{% endblock %}
+{% block content %}
+<main class="tle-page"><div class="tle-page__inner">
+    {% call page_header('成绩管理', '成绩复查') %}{% endcall %}
+    {% if g.user.role == 'student' %}
+    <p class="note">请选择已发布的已有成绩提交申请；每门课程同时只能有一条未完成申请。</p>
+    {% for enrollment in enrollments %}
+    {% set scores = enrollment.scores | map(attribute='exam_type') | list %}
+    {% if scores %}
+    <section class="tle-block">
+        <h2 class="tle-block__title">{{ enrollment.course.name }}（{{ enrollment.course.code }} · {{ enrollment.course.semester }}）</h2>
+        <form method="post" action="{{ url_for('grade_review.apply', enrollment_id=enrollment.id) }}">
+            {{ form.hidden_tag() }}
+            <label>复查类型 <select name="exam_type" required>
+                {% for exam in exam_types if exam in scores %}<option value="{{ exam }}">{{ exam }}</option>{% endfor %}
+                {% if '平时' in scores and '期中' in scores and '期末' in scores %}<option value="总评">总评</option>{% endif %}
+            </select></label>
+            <label>申请说明 <textarea name="description" maxlength="1000" required></textarea></label>
+            <button class="btn btn-primary" type="submit">提交申请</button>
+        </form>
+    </section>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+    <section class="tle-block"><h2 class="tle-block__title">复查记录</h2>
+    {% for review in reviews %}
+    <article class="tle-block">
+        <h3>{{ review.course_name }}（{{ review.course_code }} · {{ review.semester }}）</h3>
+        {% if g.user.role != 'student' %}<p>学生：{{ review.student_name }}（{{ review.student_sno }}）</p>{% endif %}
+        <p>类型：{{ review.exam_type }} · 状态：{{ '待处理' if review.status == 'pending' else '已完成' }} · 提交时间：{{ review.created_at.strftime('%Y-%m-%d %H:%M') }}（UTC）</p>
+        <p>申请时成绩：{{ review.score_snapshot }}{% if review.exam_type == '总评' %}（平时 {{ review.regular_snapshot }} × {{ review.weight_regular_snapshot }}% + 期中 {{ review.midterm_snapshot }} × {{ review.weight_midterm_snapshot }}% + 期末 {{ review.final_snapshot }} × {{ review.weight_final_snapshot }}%）{% endif %}</p>
+        <p>申请说明：{{ review.description }}</p>
+        {% if review.status == 'completed' %}<p>处理意见：{{ review.response }} · 处理人：{{ review.handler_name }} · {{ review.handled_at.strftime('%Y-%m-%d %H:%M') if review.handled_at else '' }}（UTC）</p>{% endif %}
+        {% if g.user.role == 'teacher' and review.status == 'pending' %}
+        <form method="post" action="{{ url_for('grade_review.handle', review_id=review.id) }}">
+            {{ handle_form.hidden_tag() }}
+            <label>处理意见 <textarea name="response" maxlength="1000" required></textarea></label>
+            <button class="btn btn-primary" type="submit">完成处理</button>
+        </form>
+        {% endif %}
+    </article>
+    {% else %}<p class="note">暂无复查记录。</p>{% endfor %}
+    </section>
+</div></main>
+{% endblock %}

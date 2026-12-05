@@ -13,6 +13,7 @@
         {% if g.user.role is eq 'student' %}
         <a class="btn btn-primary" href="{{ url_for('pdf.export_my_scores_pdf') }}">导出成绩单（PDF）</a>
         <a class="btn btn-ghost" href="{{ url_for('excel.export_my_scores') }}">导出成绩单（Excel）</a>
+        <a class="btn btn-ghost" href="{{ url_for('grade_review.index') }}">成绩复查</a>
         {% endif %}
         <a class="btn btn-ghost" href="{{ back_url }}">返回</a>
         {% endcall %}

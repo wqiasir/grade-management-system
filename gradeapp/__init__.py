@@ -73,10 +73,12 @@ def _register_blueprints(app: Flask) -> None:
     from .pdf_io import bp as pdf_bp
     from .report import bp as report_bp
     from .score import bp as score_bp
+    from .grade_review import bp as grade_review_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(score_bp)
+    app.register_blueprint(grade_review_bp)
     app.register_blueprint(report_bp)
     app.register_blueprint(excel_bp)
     app.register_blueprint(pdf_bp)

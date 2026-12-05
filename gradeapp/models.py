@@ -237,7 +237,40 @@ class ScoreChange(db.Model):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
-MODELS: tuple[type[db.Model], ...] = (User, Student, Teacher, Course, Enrollment, Score, ScoreChange)
+class GradeReview(db.Model):
+    __tablename__ = "grade_review"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'completed')", name="ck_grade_review_status"),
+        CheckConstraint("(status = 'pending' AND pending_enrollment_id IS NOT NULL) OR (status = 'completed' AND pending_enrollment_id IS NULL)", name="ck_grade_review_pending"),
+        UniqueConstraint("pending_enrollment_id", name="uq_grade_review_pending"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[Optional[int]] = mapped_column(ForeignKey("course.id", ondelete="SET NULL"), index=True)
+    student_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"), index=True)
+    pending_enrollment_id: Mapped[Optional[int]] = mapped_column(ForeignKey("enrollment.id", ondelete="RESTRICT"))
+    course_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    course_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    semester: Mapped[str] = mapped_column(String(32), nullable=False)
+    student_sno: Mapped[str] = mapped_column(String(32), nullable=False)
+    student_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    exam_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    score_snapshot: Mapped[float] = mapped_column(Float, nullable=False)
+    regular_snapshot: Mapped[Optional[float]] = mapped_column(Float)
+    midterm_snapshot: Mapped[Optional[float]] = mapped_column(Float)
+    final_snapshot: Mapped[Optional[float]] = mapped_column(Float)
+    weight_regular_snapshot: Mapped[Optional[int]] = mapped_column(Integer)
+    weight_midterm_snapshot: Mapped[Optional[int]] = mapped_column(Integer)
+    weight_final_snapshot: Mapped[Optional[int]] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(String(1000), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    response: Mapped[Optional[str]] = mapped_column(String(1000))
+    handler_name: Mapped[Optional[str]] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    handled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+MODELS: tuple[type[db.Model], ...] = (User, Student, Teacher, Course, Enrollment, Score, ScoreChange, GradeReview)
 
 __all__ = [
     "ROLES",
@@ -252,5 +285,6 @@ __all__ = [
     "Enrollment",
     "Score",
     "ScoreChange",
+    "GradeReview",
     "utcnow",
 ]

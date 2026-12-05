@@ -7,12 +7,13 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from flask_wtf import FlaskForm
 from wtforms import DateTimeLocalField, FloatField, IntegerField, PasswordField, SelectField, StringField, TimeField
 from wtforms.validators import DataRequired, InputRequired, Length, NumberRange, Optional, Regexp, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from .decorators import ROLE_LABELS, login_required, role_label, role_required
 from .extensions import db
-from .models import Course, Enrollment, Student, Teacher, User
+from .models import Course, Enrollment, GradeReview, Score, Student, Teacher, User, utcnow
+from .review_lock import lock_row
 from .student_no import class_no_from_name, parse_student_no, student_number_error
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -295,7 +296,15 @@ def student_edit(student_id: int):
 
 @bp.post("/students/<int:student_id>/delete")
 def student_delete(student_id: int):
-    student = db.get_or_404(Student, student_id)
+    student = lock_row(Student, student_id)
+    if student is None:
+        abort(404)
+    for review in db.session.scalars(select(GradeReview).where(GradeReview.student_user_id == student.user_id).with_for_update().execution_options(populate_existing=True)):
+        review.student_user_id = None
+        if review.status == "pending":
+            review.status, review.pending_enrollment_id = "completed", None
+            review.response, review.handler_name, review.handled_at = "学生档案已删除，申请关闭。", "系统", utcnow()
+    db.session.flush()
     db.session.delete(student.user)  # 级联删除
     db.session.commit()
     flash(f"已删除学生 [{student.sno}] {student.name} 及其关联账号。", "success")
@@ -370,6 +379,7 @@ def teacher_delete(teacher_id: int):
         flash(f"教师 [{teacher.tno}] 仍有 {course_count} 门授课课程，无法删除！", "error")
         return redirect(url_for("admin.teacher_list"))
         
+    db.session.execute(update(Score).where(Score.updated_by == teacher.user_id).values(updated_by=None))
     db.session.delete(teacher.user)
     db.session.commit()
     flash(f"已删除教师 [{teacher.tno}] {teacher.name} 及其关联账号。", "success")
@@ -462,7 +472,16 @@ def course_edit(course_id: int):
 
 @bp.post("/courses/<int:course_id>/delete")
 def course_delete(course_id: int):
-    course = db.get_or_404(Course, course_id)
+    course = lock_row(Course, course_id)
+    if course is None:
+        abort(404)
+    for review in db.session.scalars(select(GradeReview).where(GradeReview.course_id == course.id).with_for_update().execution_options(populate_existing=True)):
+        review.course_id = None
+        if review.status == "pending":
+            review.status, review.pending_enrollment_id = "completed", None
+            review.response, review.handler_name, review.handled_at = "课程已删除，申请关闭。", "系统", utcnow()
+    db.session.flush()
+    db.session.execute(update(Course).where(Course.prerequisite_id == course.id).values(prerequisite_id=None))
     enrolled = len(course.enrollments)
     db.session.delete(course)
     db.session.commit()

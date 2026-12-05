@@ -15,7 +15,7 @@ from gradeapp import SCHOOL_NAME, SYSTEM_NAME, __version__, create_app
 from gradeapp.extensions import db
 from gradeapp.models import MODELS, Course, Enrollment, Score, Student, Teacher, User
 
-EXPECTED_TABLES = {"user", "student", "teacher", "course", "enrollment", "score", "score_change"}
+EXPECTED_TABLES = {"user", "student", "teacher", "course", "enrollment", "score", "score_change", "grade_review"}
 
 
 # --------------------------------------------------------------------------- #

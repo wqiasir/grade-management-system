@@ -102,14 +102,30 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=get_metadata(),
-            **conf_args
-        )
-
-        with context.begin_transaction():
-            context.run_migrations()
+        sqlite = connection.dialect.name == "sqlite"
+        raw = connection.connection.driver_connection if sqlite else None
+        foreign_keys = None
+        if sqlite:
+            # 批量迁移重建表时不能触发关联表的级联删除。
+            foreign_keys = raw.execute("PRAGMA foreign_keys").fetchone()[0]
+            if foreign_keys:
+                raw.execute("PRAGMA foreign_keys=OFF")
+        try:
+            context.configure(
+                connection=connection,
+                target_metadata=get_metadata(),
+                **conf_args
+            )
+            with context.begin_transaction():
+                context.run_migrations()
+            if sqlite:
+                connection.commit()
+        finally:
+            if sqlite:
+                if connection.in_transaction():
+                    connection.rollback()
+                if foreign_keys:
+                    raw.execute("PRAGMA foreign_keys=ON")
 
 
 if context.is_offline_mode():

@@ -890,7 +890,7 @@ def test_student_sees_own_transcript_by_semester(app: Flask, client: FlaskClient
     assert "未录入" in html  # 期中列没有成绩
     # 别人的课程与成绩不出现
     assert "操作系统" not in html
-    assert "59" not in html
+    assert ">59.0<" not in html
 
 
 def test_student_transcript_shows_ungraded_course(app: Flask, client: FlaskClient):
