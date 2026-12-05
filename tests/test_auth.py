@@ -279,6 +279,16 @@ def test_csrf_protection_is_enforced_when_enabled() -> None:
             home = csrf_client.get("/")
             assert home.status_code == 200
             assert "csrf_token" in home.get_data(as_text=True)  # 登出按钮也带 token
+            profile_page = csrf_client.get("/auth/profile/edit").get_data(as_text=True)
+            profile_data = {"real_name": "新姓名", "email": "new@example.com"}
+            assert csrf_client.post("/auth/profile/edit", data=profile_data).status_code == 400
+            profile_data["csrf_token"] = extract_csrf_token(profile_page)
+            assert csrf_client.post("/auth/profile/edit", data=profile_data).status_code == 302
+            change_page = csrf_client.get("/auth/change-password").get_data(as_text=True)
+            change_data = {"current_password": "pw", "new_password": "new-password", "confirm_password": "new-password"}
+            assert csrf_client.post("/auth/change-password", data=change_data).status_code == 400
+            change_data["csrf_token"] = extract_csrf_token(change_page)
+            assert csrf_client.post("/auth/change-password", data=change_data).status_code == 302
     finally:
         with csrf_app.app_context():
             db.session.remove()
@@ -293,6 +303,45 @@ def test_csrf_protection_is_enforced_when_enabled() -> None:
 # --------------------------------------------------------------------------- #
 # 会话保持与失效
 # --------------------------------------------------------------------------- #
+def test_change_password_requires_login(client: FlaskClient) -> None:
+    assert "/auth/login" in client.get("/auth/change-password").headers["Location"]
+    assert "/auth/login" in client.post("/auth/change-password").headers["Location"]
+
+
+@pytest.mark.parametrize("role", ["admin", "teacher", "student"])
+def test_change_password_updates_credentials_and_revokes_sessions(app: Flask, client: FlaskClient, role: str) -> None:
+    make_user(role=role)
+    other_client = app.test_client()
+    login(client)
+    login(other_client)
+    assert 'href="/auth/profile"' in client.get("/").get_data(as_text=True)
+    response = client.post("/auth/change-password", data={
+        "current_password": PASSWORD, "new_password": "new-password", "confirm_password": "new-password",
+    })
+    assert response.headers["Location"] == "/auth/login"
+    assert "密码修改成功" in client.get("/auth/login").get_data(as_text=True)
+    assert other_client.get("/auth/change-password").status_code == 302
+    assert post_login(client, "u1", PASSWORD).status_code == 200
+    assert post_login(client, "u1", "new-password").status_code == 302
+
+
+@pytest.mark.parametrize(("current", "new", "confirm", "error"), [
+    ("wrong", "new-password", "new-password", "原密码错误"),
+    (PASSWORD, "short", "short", "新密码至少需要 6 个字符"),
+    (PASSWORD, "new-password", "different", "两次输入的新密码不一致"),
+    (PASSWORD, "", "", "请输入新密码"),
+])
+def test_change_password_rejects_invalid_input(app: Flask, client: FlaskClient, current: str, new: str, confirm: str, error: str) -> None:
+    user = make_user()
+    login(client)
+    response = client.post("/auth/change-password", data={
+        "current_password": current, "new_password": new, "confirm_password": confirm,
+    })
+    assert response.status_code == 200
+    assert error in response.get_data(as_text=True)
+    assert user.check_password(PASSWORD)
+
+
 def test_session_is_permanent_and_reused_across_requests(
     app: Flask, client: FlaskClient
 ) -> None:

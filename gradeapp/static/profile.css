@@ -1,0 +1,31 @@
+.profile { max-width: 1120px; }
+.profile__layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: start; }
+.profile__identity { padding: 32px; color: #fff; background: #082c83; position: relative; overflow: hidden; }
+.profile__identity::after { content: ''; position: absolute; width: 190px; height: 190px; border: 1px solid rgba(255,255,255,.16); border-radius: 50%; right: -95px; top: -95px; }
+.profile__avatar { display: grid; place-items: center; width: 68px; height: 68px; margin-bottom: 32px; border: 1px solid rgba(255,255,255,.5); font-size: 28px; }
+.profile__identity-label { margin: 0 0 7px; color: #b9ccff; font-size: 13px; letter-spacing: .08em; }
+.profile__identity h2 { margin: 0; font-size: 26px; line-height: 1.3; overflow-wrap: anywhere; }
+.profile__username { margin: 8px 0 0; color: #d3dfff; font-size: 14px; overflow-wrap: anywhere; }
+.profile__identity-footer { margin-top: 42px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.25); color: #d3dfff; font-size: 13px; }
+.profile__content { min-width: 0; }
+.profile__section { padding: 0 0 24px; margin-bottom: 32px; border-bottom: 1px solid #dce2ec; }
+.profile__section-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 22px; }
+.profile__section-head p, .profile__security p { margin: 0 0 5px; color: #345bb6; font-size: 11px; font-weight: 600; letter-spacing: .12em; }
+.profile__section-head h2, .profile__security h2 { margin: 0; font-size: 21px; }
+.profile__section-head > span { color: #737f90; font-size: 13px; white-space: nowrap; }
+.profile__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; }
+.profile__facts div { padding: 13px 0; border-top: 1px solid #edf0f5; min-width: 0; }
+.profile__facts dt { color: #727d8b; font-size: 13px; }
+.profile__facts dd { margin: 5px 0 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.profile__security { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px; background: #f2f5fb; }
+.profile__security span { display: block; margin-top: 5px; color: #667386; font-size: 14px; }
+@media (max-width: 700px) {
+    .profile__layout { grid-template-columns: 1fr; gap: 28px; }
+    .profile__identity { padding: 24px; }
+    .profile__avatar { margin-bottom: 20px; }
+    .profile__identity-footer { margin-top: 24px; }
+}
+@media (max-width: 420px) {
+    .profile__facts { grid-template-columns: 1fr; }
+    .profile__security { align-items: flex-start; flex-direction: column; }
+}

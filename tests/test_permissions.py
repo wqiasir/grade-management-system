@@ -123,6 +123,9 @@ def login(client: FlaskClient, username: str, password: str = PASSWORD):
 ROUTES: tuple[tuple[str, str, frozenset[str]], ...] = (
     # 首页：三种角色都能看（未登录也能看系统状态页）
     ("首页", "/", frozenset({"anonymous", "admin", "teacher", "student"})),
+    ("修改密码", "/auth/change-password", frozenset({"admin", "teacher", "student"})),
+    ("个人信息", "/auth/profile", frozenset({"admin", "teacher", "student"})),
+    ("编辑个人信息", "/auth/profile/edit", frozenset({"admin", "teacher", "student"})),
     # 第 6 节「用户账号管理」：仅 admin
     ("账号管理-列表", "/admin/users", frozenset({"admin"})),
     ("账号总览", "/admin/", frozenset({"admin"})),
@@ -781,6 +784,9 @@ def test_teacher_report_excludes_other_teachers(
 ROUTE_COVERAGE_INVENTORY: dict[str, str] = {
     "/": "权限矩阵（四种身份 200）",
     "/auth/login": "tests/test_auth.py（登录页与重定向）",
+    "/auth/change-password": "权限矩阵及 tests/test_auth.py（修改密码）",
+    "/auth/profile": "权限矩阵及 tests/test_profile.py（个人信息）",
+    "/auth/profile/edit": "权限矩阵及 tests/test_profile.py（编辑个人信息）",
     "/auth/logout": "tests/test_auth.py（POST-only，GET 返回 405）",
     "/admin/": "权限矩阵（仅 admin）",
     "/admin/users": "权限矩阵（仅 admin）",

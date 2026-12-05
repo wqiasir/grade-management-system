@@ -24,6 +24,7 @@
     {% if searches.append({'label': label, 'url': url_for(ep)}) %}{% endif %}
     {% endfor %}
     {% endif %}
+    {% if cmds.append({'label': '个人信息', 'url': url_for('auth.profile'), 'hint': '账号'}) %}{% endif %}
     {% if cmds.append({'label': '退出登录', 'action': 'logout', 'hint': '账号'}) %}{% endif %}
     {% else %}
     {% if cmds.append({'label': '登录', 'url': url_for('auth.login'), 'hint': '账号'}) %}{% endif %}
@@ -48,6 +49,7 @@
                     <span class="site-nav__name">{{ g.user.real_name }}</span>
                     <span class="badge">{{ role_labels.get(g.user.role, g.user.role) }}</span>
                 </span>
+                <a class="btn btn-ghost" href="{{ url_for('auth.profile') }}">个人信息</a>
                 <form class="site-nav__form" method="post" action="{{ url_for('auth.logout') }}">
                     {{ logout_form.hidden_tag() }}
                     <button type="submit" class="btn btn-ghost">退出登录</button>

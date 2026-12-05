@@ -69,7 +69,7 @@ def test_models_declare_exactly_six_tables(app: Flask) -> None:
 def test_expected_columns_exist(app: Flask) -> None:
     """字段与第 5 节表格逐条对齐。"""
     expected_columns = {
-        "user": {"id", "username", "password_hash", "role", "real_name", "is_active", "created_at"},
+        "user": {"id", "username", "password_hash", "role", "real_name", "email", "phone", "is_active", "created_at"},
         "student": {"id", "user_id", "sno", "name", "gender", "class_name", "enroll_year"},
         "teacher": {"id", "user_id", "tno", "name", "title", "department"},
         "course": {
@@ -111,6 +111,24 @@ def test_migration_schema_matches_models(app: Flask, runner: FlaskCliRunner) -> 
         migrated = {column["name"] for column in inspector.get_columns(table)}
         declared = {column.name for column in model.__table__.columns}
         assert migrated == declared, f"{table} 迁移与模型不一致：{migrated ^ declared}"
+
+
+def test_contact_migration_preserves_existing_users(app: Flask, runner: FlaskCliRunner) -> None:
+    from sqlalchemy import text
+
+    db.drop_all()
+    result = runner.invoke(args=["db", "upgrade", "c3f1a9d24b70"])
+    assert result.exit_code == 0, result.output
+    db.session.execute(text(
+        "INSERT INTO user (username, password_hash, role, real_name, is_active, created_at) "
+        "VALUES ('existing', 'hash', 'admin', '已有用户', 1, '2026-01-01')"
+    ))
+    db.session.commit()
+    result = runner.invoke(args=["db", "upgrade"])
+    assert result.exit_code == 0, result.output
+    user = db.session.scalar(db.select(User).filter_by(username="existing"))
+    assert user.real_name == "已有用户"
+    assert user.email is None and user.phone is None
 
 
 # --------------------------------------------------------------------------- #

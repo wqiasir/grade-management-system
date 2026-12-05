@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header %}
+
+{% block page_class %}{% endblock %}
+{% block title %}个人信息 · {{ system_name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}">{% endblock %}
+
+{% block content %}
+<main class="tle-page">
+    <div class="tle-page__inner profile">
+        {% call page_header('MY ACCOUNT', '个人信息') %}
+        <a class="btn btn-primary" href="{{ url_for('auth.edit_profile') }}">编辑资料</a>
+        {% endcall %}
+        <div class="profile__layout">
+            <aside class="profile__identity">
+                <div class="profile__avatar" aria-hidden="true">{{ g.user.real_name[:1] }}</div>
+                <p class="profile__identity-label">{{ role_labels.get(g.user.role, g.user.role) }}</p>
+                <h2>{{ g.user.real_name }}</h2>
+                <p class="profile__username">{{ g.user.username }}</p>
+                <div class="profile__identity-footer">{{ school_name }}</div>
+            </aside>
+            <div class="profile__content">
+                <section class="profile__section">
+                    <div class="profile__section-head"><div><p>01 / PERSONAL</p><h2>基本信息</h2></div><span>个人资料</span></div>
+                    <dl class="profile__facts">
+                        <div><dt>姓名</dt><dd>{{ g.user.real_name }}</dd></div>
+                        <div><dt>职位 / 身份</dt><dd>{{ role_labels.get(g.user.role, g.user.role) }}</dd></div>
+                        <div><dt>邮箱</dt><dd>{{ g.user.email or '暂无' }}</dd></div>
+                        <div><dt>联系电话</dt><dd>{{ g.user.phone or '暂无' }}</dd></div>
+                    </dl>
+                </section>
+                <section class="profile__section">
+                    <div class="profile__section-head"><div><p>02 / DETAILS</p><h2>{% if g.user.role == 'student' %}学籍信息{% elif g.user.role == 'teacher' %}任职信息{% else %}账号信息{% endif %}</h2></div><span>学校维护</span></div>
+                    <dl class="profile__facts">
+                        <div><dt>登录账号</dt><dd>{{ g.user.username }}</dd></div>
+                        {% if g.user.role == 'student' %}
+                        <div><dt>学号</dt><dd>{{ g.user.student.sno if g.user.student else '暂无' }}</dd></div>
+                        <div><dt>性别</dt><dd>{{ (g.user.student.gender if g.user.student else none) or '暂无' }}</dd></div>
+                        <div><dt>班级</dt><dd>{{ (g.user.student.class_name if g.user.student else none) or '暂无' }}</dd></div>
+                        <div><dt>入学年份</dt><dd>{{ (g.user.student.enroll_year if g.user.student else none) or '暂无' }}</dd></div>
+                        {% elif g.user.role == 'teacher' %}
+                        <div><dt>工号</dt><dd>{{ g.user.teacher.tno if g.user.teacher else '暂无' }}</dd></div>
+                        <div><dt>职称</dt><dd>{{ (g.user.teacher.title if g.user.teacher else none) or '暂无' }}</dd></div>
+                        <div><dt>所属院系</dt><dd>{{ (g.user.teacher.department if g.user.teacher else none) or '暂无' }}</dd></div>
+                        {% endif %}
+                        <div><dt>账号创建日期</dt><dd>{{ g.user.created_at.strftime('%Y-%m-%d') if g.user.created_at else '暂无' }}</dd></div>
+                    </dl>
+                </section>
+                <section class="profile__security">
+                    <div><p>03 / SECURITY</p><h2>账号安全</h2><span>定期更新密码，保护你的账号。</span></div>
+                    <a class="btn btn-ghost" href="{{ url_for('auth.change_password') }}">修改密码</a>
+                </section>
+            </div>
+        </div>
+    </div>
+</main>
+{% endblock %}

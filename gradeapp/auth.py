@@ -68,6 +68,28 @@ class LogoutForm(FlaskForm):
     """仅用于在模板中生成 CSRF 令牌的空表单。"""
 
 
+class ChangePasswordForm(FlaskForm):
+    current_password = PasswordField("原密码", [validators.DataRequired("请输入原密码")])
+    new_password = PasswordField("新密码", [
+        validators.DataRequired("请输入新密码"),
+        validators.Length(min=6, message="新密码至少需要 6 个字符"),
+    ])
+    confirm_password = PasswordField("确认新密码", [
+        validators.DataRequired("请再次输入新密码"),
+        validators.EqualTo("new_password", message="两次输入的新密码不一致"),
+    ])
+
+    def validate_current_password(self, field: PasswordField) -> None:
+        if not g.user.check_password(field.data or ""):
+            raise validators.ValidationError("原密码错误")
+
+
+class ProfileForm(FlaskForm):
+    real_name = StringField("姓名", [validators.DataRequired("请输入姓名"), validators.Length(max=64)], filters=[lambda value: value.strip() if value else ""])
+    email = StringField("邮箱", [validators.Optional(), validators.Length(max=254), validators.Regexp(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", message="请输入有效的邮箱地址")], filters=[lambda value: value.strip() if value else ""])
+    phone = StringField("联系电话", [validators.Optional(), validators.Length(max=32), validators.Regexp(r"^[0-9+()\-\s]+$", message="请输入有效的联系电话")], filters=[lambda value: value.strip() if value else ""])
+
+
 # --------------------------------------------------------------------------- #
 # 会话指纹与签名工具
 # --------------------------------------------------------------------------- #
@@ -144,6 +166,43 @@ def login():
         flash("登录失败，请检查下方提示。", "error")
 
     return render_template("auth/login.html", form=form)
+
+
+@bp.get("/profile")
+@login_required
+def profile():
+    return render_template("auth/profile.html")
+
+
+@bp.route("/profile/edit", methods=("GET", "POST"))
+@login_required
+def edit_profile():
+    form = ProfileForm(obj=g.user)
+    if form.validate_on_submit():
+        g.user.real_name = form.real_name.data
+        g.user.email = form.email.data or None
+        g.user.phone = form.phone.data or None
+        if g.user.role == "student" and g.user.student:
+            g.user.student.name = g.user.real_name
+        elif g.user.role == "teacher" and g.user.teacher:
+            g.user.teacher.name = g.user.real_name
+        db.session.commit()
+        flash("个人信息已更新。", "success")
+        return redirect(url_for("auth.profile"))
+    return render_template("auth/profile_edit.html", form=form)
+
+
+@bp.route("/change-password", methods=("GET", "POST"))
+@login_required
+def change_password():
+    form = ChangePasswordForm()
+    if form.validate_on_submit():
+        g.user.set_password(form.new_password.data)
+        db.session.commit()
+        session.clear()
+        flash("密码修改成功，请使用新密码重新登录。", "success")
+        return redirect(url_for("auth.login"))
+    return render_template("auth/change_password.html", form=form)
 
 
 @bp.post("/logout")
