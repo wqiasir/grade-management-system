@@ -18,11 +18,16 @@
 {% macro form_row(field, label, required=false, hint='') %}
 <div class="tle-form__field{% if field.errors %} has-error{% endif %}">
     <label for="{{ field.id }}">{{ label }}{% if required %}<span class="tle-form__req" aria-hidden="true">*</span>{% endif %}</label>
+    {% if hint %}{% set _ = kwargs.update({'aria-describedby': field.id ~ '-hint'}) %}{% endif %}
+    {% if field.type == 'PasswordField' %}<div class="tle-password">{% endif %}
     {{ field(**kwargs) }}
+    {% if field.type == 'PasswordField' %}
+        <button type="button" class="tle-password__toggle" aria-controls="{{ field.id }}" aria-label="显示{{ label }}" aria-pressed="false" data-password-toggle hidden>显示</button>
+    </div>{% endif %}
     {% for error in field.errors %}
     <p class="tle-form__error">{{ error }}</p>
     {% endfor %}
-    {% if hint %}<p class="tle-form__hint">{{ hint }}</p>{% endif %}
+    {% if hint %}<p class="tle-form__hint" id="{{ field.id }}-hint">{{ hint }}</p>{% endif %}
 </div>
 {% endmacro %}
 

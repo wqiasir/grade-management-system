@@ -25,6 +25,7 @@ packaging==26.3
 pillow==12.3.0
 pluggy==1.6.0
 pypdf==7.2.0
+pypinyin==0.55.0
 pytest-cov==7.1.0
 pytest==8.4.2
 python-dotenv==1.2.3

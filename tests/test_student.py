@@ -2,7 +2,7 @@
 
 覆盖 R4 交付的学生 CRUD 全路径（``gradeapp/admin.py`` 的学生段）：
 1. **列表**：按学号 / 姓名 / 班级搜索、分页（PER_PAGE=10）；
-2. **新增**：自动建立登录账号（用户名 = 学号、默认密码 123456、库中只存哈希）、
+2. **新增**：自动建立登录账号（用户名 = 学号、默认密码为拼音首字母加学号、库中只存哈希）、
    学号或用户名冲突被拒、初始密码可自定义；
 3. **编辑**：改学号同步改用户名、填密码则重置口令、学号被占用被拒；
 4. **删除**：连账号一起删，选课与成绩级联删除；
@@ -89,7 +89,7 @@ def test_student_list_pagination(app: Flask, client: FlaskClient):
 # 新增：自动建账号
 # --------------------------------------------------------------------------- #
 def test_student_create_builds_account_with_default_password(app: Flask, client: FlaskClient):
-    """新增学生即建账号：用户名 = 学号、默认密码 123456（哈希存储）、页面闪现提示。"""
+    """新增学生即建账号，默认密码为姓名拼音首字母加学号。"""
     as_admin(client)
 
     response = client.post("/admin/students/create", data={
@@ -98,10 +98,10 @@ def test_student_create_builds_account_with_default_password(app: Flask, client:
     }, follow_redirects=True)
 
     html = response.get_data(as_text=True)
-    assert "创建成功" in html and "123456" in html
+    assert "创建成功" in html and "cx25010399" in html
     user = db.session.scalar(select(User).where(User.username == "25010399"))
     assert user is not None and user.role == "student" and user.real_name == "陈新"
-    assert user.password_hash != "123456" and user.check_password("123456")
+    assert user.password_hash != "cx25010399" and user.check_password("cx25010399")
     student = db.session.scalar(select(Student).where(Student.sno == "25010399"))
     assert student is not None and student.user_id == user.id and student.gender == "女"
 

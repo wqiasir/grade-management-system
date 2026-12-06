@@ -327,7 +327,7 @@ def test_change_password_updates_credentials_and_revokes_sessions(app: Flask, cl
 
 @pytest.mark.parametrize(("current", "new", "confirm", "error"), [
     ("wrong", "new-password", "new-password", "原密码错误"),
-    (PASSWORD, "short", "short", "新密码至少需要 6 个字符"),
+    (PASSWORD, "short", "short", "密码须为8到16个字符"),
     (PASSWORD, "new-password", "different", "两次输入的新密码不一致"),
     (PASSWORD, "", "", "请输入新密码"),
 ])

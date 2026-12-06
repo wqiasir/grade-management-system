@@ -12,6 +12,7 @@ dependencies = [
     "fpdf2>=2.8,<3",
     "waitress>=3,<4",
     "python-dotenv>=1.0",
+    "pypinyin>=0.55,<1",
 ]
 
 [project.optional-dependencies]

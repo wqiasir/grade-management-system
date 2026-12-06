@@ -134,9 +134,9 @@ def test_teacher_create_makes_profile_and_account(app: Flask, client: FlaskClien
     assert teacher.name == "王建国"
     assert teacher.user.username == "T9001"
     assert teacher.user.role == "teacher"
-    # 未填密码 → 默认 123456；库中是哈希而不是明文
-    assert teacher.user.check_password("123456")
-    assert teacher.user.password_hash != "123456"
+    # 未填密码时使用姓名拼音首字母加工号和 #。
+    assert teacher.user.check_password("wjgT9001#")
+    assert teacher.user.password_hash != "wjgT9001#"
 
 
 def test_teacher_create_rejects_duplicate_tno_and_taken_username(app: Flask, client: FlaskClient):

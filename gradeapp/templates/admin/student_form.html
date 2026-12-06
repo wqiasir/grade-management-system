@@ -27,8 +27,8 @@
                 {{
  form_row(form.password,
                     '修改密码' if student else '初始密码',
-                    hint='不填则保持不变' if student else '不填则默认为 123456',
-                    type='password')
+                    hint=('不填则保持不变。' if student else '不填则默认为姓名各字的小写拼音首字母加学号；无法生成符合规则的默认密码时，请手动设置。') ~ '手动设置的密码须为 8 至 16 位，且至少包含数字、大写字母、小写字母、特殊字符中的两类。',
+                    type='password', autocomplete='new-password')
                 }}
             </div>
 

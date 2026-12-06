@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from .decorators import ROLE_LABELS, login_required, role_label, role_required
 from .extensions import db
 from .models import Course, Enrollment, GradeReview, Score, Student, Teacher, User, utcnow
+from .passwords import default_password, validate_password
 from .review_lock import lock_row
 from .student_no import class_no_from_name, parse_student_no, student_number_error
 
@@ -62,7 +63,7 @@ class StudentForm(FlaskForm):
     gender = SelectField("性别", choices=[("", "未选择"), ("男", "男"), ("女", "女")], default="")
     class_name = StringField("班级", validators=[Optional(), Length(max=64)])
     enroll_year = IntegerField("入学年份", validators=[Optional()], default=datetime.now().year)
-    password = PasswordField("初始密码", validators=[Optional(), Length(min=6, message="密码至少需要6个字符")])
+    password = PasswordField("初始密码", validators=[Optional(strip_whitespace=False), validate_password])
 
     def validate_sno(self, field: StringField) -> None:
         """学号必须符合 8 位新格式，并与入学年份 / 班级号保持一致。
@@ -96,7 +97,7 @@ class TeacherForm(FlaskForm):
     name = StringField("姓名", validators=[DataRequired("姓名不能为空"), Length(max=64)])
     title = StringField("职称", validators=[Optional(), Length(max=32)])
     department = StringField("所在学院", validators=[Optional(), Length(max=64)])
-    password = PasswordField("初始密码", validators=[Optional(), Length(min=6, message="密码至少需要6个字符")])
+    password = PasswordField("初始密码", validators=[Optional(strip_whitespace=False), validate_password])
 
 class CourseForm(FlaskForm):
     code = StringField("课程代码", validators=[DataRequired("课程代码不能为空"), Length(max=32, message="课程代码不能超过32位")])
@@ -254,14 +255,15 @@ def student_create():
         sno = form.sno.data.strip()
         if db.session.scalar(select(Student).where(Student.sno == sno)) or db.session.scalar(select(User).where(User.username == sno)):
             flash(f"学号或用户名 '{sno}' 已存在！", "error")
+        elif not (raw_pwd := form.password.data or default_password(form.name.data.strip(), sno)):
+            flash("无法生成符合规则的默认密码，请管理员手动指定符合规则的密码。", "error")
         else:
             user = User(username=sno, real_name=form.name.data.strip(), role="student", is_active=True)
-            raw_pwd = form.password.data or "123456"
             user.set_password(raw_pwd)
             db.session.add(user)
             db.session.flush()
 
-            student = Student(user_id=user.id, sno=sno, name=user.real_name, gender=form.gender.data or None, class_name=form.class_name.data.strip() or None, enroll_year=form.enroll_year.data)
+            student = Student(user_id=user.id, sno=sno, name=user.real_name, gender=form.gender.data or None, class_name=(form.class_name.data or "").strip() or None, enroll_year=form.enroll_year.data)
             db.session.add(student)
             db.session.commit()
             flash(f"学生 [{sno}] {user.real_name} 创建成功！（初始密码: {raw_pwd}）", "success")
@@ -282,7 +284,7 @@ def student_edit(student_id: int):
             student.sno = new_sno
             student.name = student.user.real_name = form.name.data.strip()
             student.gender = form.gender.data or None
-            student.class_name = form.class_name.data.strip() or None
+            student.class_name = (form.class_name.data or "").strip() or None
             student.enroll_year = form.enroll_year.data
             student.user.username = new_sno
             if form.password.data: student.user.set_password(form.password.data)
@@ -333,14 +335,15 @@ def teacher_create():
         tno = form.tno.data.strip()
         if db.session.scalar(select(Teacher).where(Teacher.tno == tno)) or db.session.scalar(select(User).where(User.username == tno)):
             flash(f"工号或用户名 '{tno}' 已存在！", "error")
+        elif not (raw_pwd := form.password.data or default_password(form.name.data.strip(), tno, suffix="#")):
+            flash("无法生成符合规则的默认密码，请管理员手动指定符合规则的密码。", "error")
         else:
             user = User(username=tno, real_name=form.name.data.strip(), role="teacher", is_active=True)
-            raw_pwd = form.password.data or "123456"
             user.set_password(raw_pwd)
             db.session.add(user)
             db.session.flush()
 
-            teacher = Teacher(user_id=user.id, tno=tno, name=user.real_name, title=form.title.data.strip() or None, department=form.department.data.strip() or None)
+            teacher = Teacher(user_id=user.id, tno=tno, name=user.real_name, title=(form.title.data or "").strip() or None, department=(form.department.data or "").strip() or None)
             db.session.add(teacher)
             db.session.commit()
             flash(f"教师 [{tno}] {user.real_name} 创建成功！（初始密码: {raw_pwd}）", "success")
@@ -360,8 +363,8 @@ def teacher_edit(teacher_id: int):
         else:
             teacher.tno = new_tno
             teacher.name = teacher.user.real_name = form.name.data.strip()
-            teacher.title = form.title.data.strip() or None
-            teacher.department = form.department.data.strip() or None
+            teacher.title = (form.title.data or "").strip() or None
+            teacher.department = (form.department.data or "").strip() or None
             teacher.user.username = new_tno
             if form.password.data: teacher.user.set_password(form.password.data)
             

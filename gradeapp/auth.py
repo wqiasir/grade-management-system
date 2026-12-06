@@ -24,6 +24,7 @@ from wtforms import PasswordField, StringField, SubmitField, validators
 from .decorators import login_required
 from .extensions import db
 from .models import User
+from .passwords import validate_password
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -72,7 +73,7 @@ class ChangePasswordForm(FlaskForm):
     current_password = PasswordField("原密码", [validators.DataRequired("请输入原密码")])
     new_password = PasswordField("新密码", [
         validators.DataRequired("请输入新密码"),
-        validators.Length(min=6, message="新密码至少需要 6 个字符"),
+        validate_password,
     ])
     confirm_password = PasswordField("确认新密码", [
         validators.DataRequired("请再次输入新密码"),
