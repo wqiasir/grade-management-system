@@ -10,6 +10,7 @@ from .decorators import login_required, role_required
 from .extensions import db
 from .models import Course, Enrollment, EXAM_TYPES, GradeReview, Score, Student, utcnow
 from .review_lock import lock_row
+from .review_notifications import mark_reviews_read
 
 bp = Blueprint("grade_review", __name__, url_prefix="/grade-reviews")
 
@@ -20,6 +21,7 @@ class ReviewForm(FlaskForm):
 
 
 class HandleForm(FlaskForm):
+    decision = SelectField("处理结论", choices=[("approved", "通过"), ("rejected", "不通过")], validators=[DataRequired()])
     response = TextAreaField("处理意见", filters=[lambda x: x.strip() if x else ""], validators=[DataRequired(), Length(max=1000)])
 
 
@@ -37,7 +39,10 @@ def index():
     elif g.user.role == "teacher":
         stmt = stmt.join(Course, GradeReview.course_id == Course.id).where(
             Course.teacher_id == (g.user.teacher.id if g.user.teacher else -1))
-    return render_template("grade_review/index.html", reviews=db.session.scalars(stmt).all(),
+    reviews = db.session.scalars(stmt).all()
+    if g.user.role == "student":
+        mark_reviews_read(reviews)
+    return render_template("grade_review/index.html", reviews=reviews,
                            enrollments=enrollments, form=ReviewForm(), handle_form=HandleForm(), exam_types=EXAM_TYPES)
 
 
@@ -102,13 +107,20 @@ def handle(review_id):
         abort(404)
     form = HandleForm()
     if not form.validate_on_submit():
-        flash("请填写不超过 1000 字的处理意见。", "error")
+        flash("请选择有效处理结论并填写不超过 1000 字的处理意见。", "error")
     else:
+        enrollment_id = review.pending_enrollment_id
+        exam_type = review.exam_type
         result = db.session.execute(update(GradeReview).where(
             GradeReview.id == review.id, GradeReview.status == "pending",
             GradeReview.course_id.in_(select(Course.id).where(Course.teacher_id == teacher.id))
-        ).values(status="completed", pending_enrollment_id=None, response=form.response.data,
+        ).values(status="completed", pending_enrollment_id=None, decision=form.decision.data, response=form.response.data,
                  handler_name=g.user.real_name, handled_at=utcnow()))
         db.session.commit()
         flash("处理完成。" if result.rowcount else "申请已处理或课程已改派。", "success" if result.rowcount else "error")
+        if result.rowcount and form.decision.data == "approved":
+            return redirect(url_for("score.course_detail", course_id=course.id,
+                                    exam=exam_type if exam_type in EXAM_TYPES else "期末",
+                                    review_enrollment=enrollment_id, review_total=1 if exam_type == "总评" else None,
+                                    _anchor=f"enrollment-{enrollment_id}"))
     return redirect(url_for("grade_review.index"))

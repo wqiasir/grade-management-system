@@ -55,6 +55,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     csrf.init_app(app)
 
     from . import models  # noqa: F401
+    from . import review_notifications  # noqa: F401
 
     _register_blueprints(app)
     _register_views(app)
@@ -116,10 +117,15 @@ def _register_views(app: Flask) -> None:
 
 def _register_navigation(app: Flask) -> None:
     from .menu import menu_for_user
+    from .review_notifications import has_review_notification
 
     @app.context_processor
     def inject_nav() -> dict[str, object]:
-        return {"nav_items": menu_for_user(g.get("user"))}
+        items = menu_for_user(g.get("user"))
+        unread = has_review_notification(g.get("user"))
+        for item in items:
+            item["unread"] = unread and item["key"] == "grade_reviews"
+        return {"nav_items": items, "nav_has_unread": unread}
 
 
 def _register_branding(app: Flask) -> None:

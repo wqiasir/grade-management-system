@@ -32,11 +32,13 @@
         <p>类型：{{ review.exam_type }} · 状态：{{ '待处理' if review.status == 'pending' else '已完成' }} · 提交时间：{{ review.created_at.strftime('%Y-%m-%d %H:%M') }}（UTC）</p>
         <p>申请时成绩：{{ review.score_snapshot }}{% if review.exam_type == '总评' %}（平时 {{ review.regular_snapshot }} × {{ review.weight_regular_snapshot }}% + 期中 {{ review.midterm_snapshot }} × {{ review.weight_midterm_snapshot }}% + 期末 {{ review.final_snapshot }} × {{ review.weight_final_snapshot }}%）{% endif %}</p>
         <p>申请说明：{{ review.description }}</p>
-        {% if review.status == 'completed' %}<p>处理意见：{{ review.response }} · 处理人：{{ review.handler_name }} · {{ review.handled_at.strftime('%Y-%m-%d %H:%M') if review.handled_at else '' }}（UTC）</p>{% endif %}
+        {% if review.status == 'completed' %}<p>处理结论：{{ '通过' if review.decision == 'approved' else '不通过' if review.decision == 'rejected' else '无结论' }} · 处理意见：{{ review.response }} · 处理人：{{ review.handler_name }} · {{ review.handled_at.strftime('%Y-%m-%d %H:%M') if review.handled_at else '' }}（UTC）</p>{% endif %}
         {% if g.user.role == 'teacher' and review.status == 'pending' %}
         <form method="post" action="{{ url_for('grade_review.handle', review_id=review.id) }}">
             {{ handle_form.hidden_tag() }}
+            <label>处理结论 <select name="decision" required><option value="" selected disabled>请选择</option><option value="approved">通过</option><option value="rejected">不通过</option></select></label>
             <label>处理意见 <textarea name="response" maxlength="1000" required></textarea></label>
+            <p class="hint">选择通过并提交后，学生将收到复查通过的通知；如需修改成绩，请在跳转后的成绩页面另行保存。</p>
             <button class="btn btn-primary" type="submit">完成处理</button>
         </form>
         {% endif %}

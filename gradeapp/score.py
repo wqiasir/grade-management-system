@@ -307,6 +307,9 @@ def course_detail(course_id: int):
     grade_exam = (request.args.get("exam") or "期末").strip()
     if grade_exam not in EXAM_TYPES:
         grade_exam = "期末"
+    review_enrollment = request.args.get("review_enrollment", type=int) if g.user.role in ("teacher", "admin") else None
+    if review_enrollment not in {e.id for e in enrollments}:
+        review_enrollment = None
 
     my_enrollment_id = None
     if g.user.role == "student" and g.user.student:
@@ -329,7 +332,8 @@ def course_detail(course_id: int):
         can_edit_weights=can_edit_weights,
         weight_form=GradeWeightForm(obj=course) if can_edit_weights else None,
         default_weights=DEFAULT_WEIGHTS, total_scores=total_scores, missing_types=missing_types,
-        role_label=role_label(g.user.role), back_url=url_for("score.my_courses"), changes=changes
+        role_label=role_label(g.user.role), back_url=url_for("score.my_courses"), changes=changes,
+        review_enrollment=review_enrollment, review_total=bool(review_enrollment and request.args.get("review_total") == "1")
     )
 
 
@@ -515,9 +519,16 @@ def scores_add(course_id: int):
         flash("考核类型不合法，请从下拉框中选择。", "error")
         return redirect(url_for("score.course_detail", course_id=course.id))
 
-    enrollments = db.session.scalars(
-        select(Enrollment).options(selectinload(Enrollment.student)).where(Enrollment.course_id == course.id)
-    ).all()
+    enrollment_stmt = select(Enrollment).options(selectinload(Enrollment.student)).where(Enrollment.course_id == course.id)
+    review_enrollment = None
+    if "review_enrollment" in request.form:
+        review_enrollment = request.form.get("review_enrollment", type=int)
+        if not review_enrollment:
+            abort(400)
+        enrollment_stmt = enrollment_stmt.where(Enrollment.id == review_enrollment)
+    enrollments = db.session.scalars(enrollment_stmt).all()
+    if review_enrollment and not enrollments:
+        abort(404)
     existing = {
         (s.enrollment_id, s.exam_type): s
         for s in db.session.scalars(
@@ -557,7 +568,10 @@ def scores_add(course_id: int):
         flash(f"已保存 {saved} 条「{exam_type}」成绩；{len(rejected)} 条未保存：{'；'.join(rejected)}。", "error")
     else:
         flash(f"已保存 {saved} 条「{exam_type}」成绩。", "success")
-    return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type))
+    return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type,
+                            review_enrollment=review_enrollment,
+                            review_total=1 if review_enrollment and request.form.get("review_total") == "1" else None,
+                            _anchor=f"enrollment-{review_enrollment}" if review_enrollment else None))
 
 
 @bp.post("/courses/<int:course_id>/scores/<int:enrollment_id>/clear")
@@ -582,7 +596,12 @@ def score_clear(course_id: int, enrollment_id: int):
         flash(f"已清除「{exam_type}」成绩。", "success")
     else:
         flash(f"该生没有「{exam_type}」成绩。", "error")
-    return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type))
+    review_enrollment = request.form.get("review_enrollment", type=int)
+    review_enrollment = enrollment.id if review_enrollment == enrollment.id else None
+    return redirect(url_for("score.course_detail", course_id=course.id, exam=exam_type,
+                            review_enrollment=review_enrollment,
+                            review_total=1 if review_enrollment and request.form.get("review_total") == "1" else None,
+                            _anchor=f"enrollment-{review_enrollment}" if review_enrollment else None))
 
 
 @bp.post("/courses/<int:course_id>/publication")

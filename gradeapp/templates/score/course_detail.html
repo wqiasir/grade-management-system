@@ -111,14 +111,17 @@
             {% if can_grade and enrollments %}
             <div class="seg" role="group" aria-label="考核类型">
                 {% for t in exam_types %}
-                {% if t is eq grade_exam %}<span class="seg__item is-active" aria-current="true">{{ t }}</span>{% else %}<a class="seg__item" href="{{ url_for('score.course_detail', course_id=course.id, exam=t) }}">{{ t }}</a>{% endif %}
+                {% if t is eq grade_exam %}<span class="seg__item is-active" aria-current="true">{{ t }}</span>{% else %}<a class="seg__item" href="{{ url_for('score.course_detail', course_id=course.id, exam=t, review_enrollment=review_enrollment, review_total=1 if review_total else none, _anchor='enrollment-' ~ review_enrollment if review_enrollment else none) }}">{{ t }}</a>{% endif %}
                 {% endfor %}
             </div>
             <p class="hint" style="margin: 0 0 16px;">正在录入「{{ grade_exam }}」成绩，切换类型会按该类型已有的分数预填。</p>
+            {% if review_enrollment %}<p class="note">复查模式下仅保存标记学生的成绩。</p>{% endif %}
+            {% if review_total %}<p class="note">总评由各项成绩和课程占比计算，请核对该学生的分项成绩；如需调整占比，请在<a href="#grade-weights">总评成绩组成</a>处操作。</p>{% endif %}
 
             <form id="grade-form" method="post" action="{{ url_for('score.scores_add', course_id=course.id) }}">
                 {{ action_form.hidden_tag() }}
                 <input type="hidden" name="exam_type" value="{{ grade_exam }}">
+                {% if review_enrollment %}<input type="hidden" name="review_enrollment" value="{{ review_enrollment }}">{% if review_total %}<input type="hidden" name="review_total" value="1">{% endif %}{% endif %}
             </form>
             {% endif %}
 
@@ -142,7 +145,7 @@
                         {% for e in enrollments %}
                         {% set items = score_map.get(e.id, []) %}
                         {% set my_scores = exam_scores.get(e.id, {}) %}
-                        <tr>
+                        <tr id="enrollment-{{ e.id }}"{% if review_enrollment == e.id %} style="outline: 2px solid #2563eb;"{% endif %}>
                             <td>{{ loop.index }}</td>
                             <td><code>{{ e.student.sno if e.student else '—' }}</code></td>
                             <td>{{ e.student.name if e.student else '—' }}</td>
@@ -151,15 +154,18 @@
                             <td>
                                 {% if can_grade %}
                                 {% set current = my_scores.get(grade_exam) %}
+                                {% if not review_enrollment or review_enrollment == e.id %}
                                 <input class="score-input" form="grade-form" type="number" step="0.5" min="0" max="100"
                                        name="score_{{ e.id }}" value="{{ current.score if current else '' }}" placeholder="未录入">
                                 {% if current %}
                                 <form method="post" action="{{ url_for('score.score_clear', course_id=course.id, enrollment_id=e.id) }}" onsubmit="return confirm('确定清除该项成绩吗？');">
                                     {{ action_form.csrf_token }}
                                     <input type="hidden" name="exam_type" value="{{ grade_exam }}">
+                                    {% if review_enrollment %}<input type="hidden" name="review_enrollment" value="{{ review_enrollment }}">{% if review_total %}<input type="hidden" name="review_total" value="1">{% endif %}{% endif %}
                                     <button class="btn btn-danger btn-sm" type="submit">清除「{{ grade_exam }}」成绩</button>
                                 </form>
                                 {% endif %}
+                                {% else %}{{ current.score if current else '未录入' }}{% endif %}
                                 {% set others = [] %}
                                 {% for s in items %}{% if s.exam_type is ne grade_exam %}{% if others.append(s.exam_type ~ ' ' ~ ('%.1f' | format(s.score) | replace('.0', ''))) %}{% endif %}{% endif %}{% endfor %}
                                 {% if others %}<span class="hint">{{ others | join(' · ') }}</span>{% endif %}

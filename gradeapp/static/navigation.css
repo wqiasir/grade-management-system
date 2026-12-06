@@ -25,7 +25,16 @@
     outline: 3px solid rgb(var(--site-spot));
     outline-offset: 3px;
 }
-.nav-menu[open] .nav-menu__toggle span { transform: rotate(180deg); }
+.nav-menu[open] .nav-menu__toggle .nav-menu__arrow { transform: rotate(180deg); }
+.nav-menu__dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+    background: #d62f3c;
+    vertical-align: middle;
+}
 
 .nav-menu__panel {
     position: absolute;
@@ -68,14 +77,14 @@
     text-decoration: none;
     transition: border-color .15s, background-color .15s, color .15s;
 }
-.nav-menu__links a span { color: #99a8bd; }
+.nav-menu__links a > span:last-child { color: #99a8bd; }
 .nav-menu__links a:hover, .nav-menu__links a[aria-current="page"] {
     border-color: #9cb7f4;
     background: #edf3ff;
     color: rgb(var(--site-spot));
 }
 .nav-menu__links a[aria-current="page"] { font-weight: 600; }
-.nav-menu__links a:hover span, .nav-menu__links a[aria-current="page"] span { color: rgb(var(--site-spot)); }
+.nav-menu__links a:hover > span:last-child, .nav-menu__links a[aria-current="page"] > span:last-child { color: rgb(var(--site-spot)); }
 
 @media (max-width: 899px) {
     .site-nav__inner { gap: 8px 12px; padding-top: 8px; padding-bottom: 8px; }

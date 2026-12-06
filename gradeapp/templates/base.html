@@ -35,14 +35,14 @@
             <a class="site-nav__brand" href="{{ url_for('index') }}">{{ system_name }}</a>
 
             <details class="nav-menu">
-                <summary class="nav-menu__toggle">功能导航 <span aria-hidden="true">⌄</span></summary>
+                <summary class="nav-menu__toggle">功能导航 {% if nav_has_unread %}<span class="nav-menu__dot" role="img" aria-label="有未读成绩复查提醒"></span>{% endif %}<span class="nav-menu__arrow" aria-hidden="true">⌄</span></summary>
                 <div class="nav-menu__panel">
                     <p class="nav-menu__heading">功能导航</p>
                     <ul class="nav-menu__links">
                         {% for item in nav_items if item.url %}
                         {% set is_current = request.path is eq item.url %}
                         <li>
-                            <a href="{{ item.url }}" {% if is_current %}aria-current="page"{% endif %}>{{ item.label }} <span aria-hidden="true">↗</span></a>
+                            <a href="{{ item.url }}" {% if is_current %}aria-current="page"{% endif %}><span>{{ item.label }} {% if item.unread %}<span class="nav-menu__dot" role="img" aria-label="有未读成绩复查提醒"></span>{% endif %}</span><span aria-hidden="true">↗</span></a>
                         </li>
                         {% endfor %}
                     </ul>

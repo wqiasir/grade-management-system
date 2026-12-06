@@ -42,8 +42,9 @@ def test_review_workflow_and_reassignment(app, client):
     assert client.post(f"/grade-reviews/{review.id}/handle", data={"response": "已核对"}).status_code == 404
     assert "请复核" in other_client.get("/grade-reviews/").get_data(as_text=True)
     assert "处理意见" in other_client.post(f"/grade-reviews/{review.id}/handle", data={"response": "  "}, follow_redirects=True).get_data(as_text=True)
-    other_client.post(f"/grade-reviews/{review.id}/handle", data={"response": "核对无误"})
+    other_client.post(f"/grade-reviews/{review.id}/handle", data={"response": "核对无误", "decision": "rejected"})
     assert "核对无误" in student_client.get("/grade-reviews/").get_data(as_text=True)
+    assert "处理结论：不通过" in student_client.get("/grade-reviews/").get_data(as_text=True)
     assert db.session.scalar(select(Score.score).where(Score.enrollment_id == entry.id, Score.exam_type == "期末")) == 90
     assert course.grades_published
     student_client.post(url, data={"exam_type": "期末", "description": "新的申请"})
@@ -73,6 +74,98 @@ def test_review_validation_and_privacy(app, client):
     db.session.commit()
     client.post(url, data={"exam_type": "平时", "description": "私密内容"})
     assert "私密内容" not in stranger_client.get("/grade-reviews/").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("exam", ["平时", "总评"])
+def test_approved_review_opens_student_grade_and_preserves_publication_rules(app, client, exam):
+    teacher = make_teacher()
+    course = make_course(teacher)
+    student = make_student()
+    entry = enroll(student, course)
+    add_scores(entry, 平时=80, 期中=85, 期末=90)
+    student_client = app.test_client()
+    login(student_client, student.user.username)
+    login(client, teacher.user.username)
+    student_client.post(f"/grade-reviews/apply/{entry.id}", data={"exam_type": exam, "description": "复查"})
+    review = db.session.scalar(select(GradeReview))
+    handle_url = f"/grade-reviews/{review.id}/handle"
+    for decision in ("", "invalid"):
+        client.post(handle_url, data={"decision": decision, "response": "核实"})
+        db.session.expire_all()
+        assert review.status == "pending" and review.decision is None
+    result = client.post(handle_url, data={"decision": "approved", "response": "需要调整"})
+    assert result.status_code == 302 and f"#enrollment-{entry.id}" in result.location
+    page = client.get(result.location).get_data(as_text=True)
+    assert f'id="enrollment-{entry.id}"' in page
+    assert f'name="score_{entry.id}"' in page
+    assert ('总评由各项成绩和课程占比计算' in page) == (exam == "总评")
+    assert f'value="{exam if exam != "总评" else "期末"}"' in page
+    db.session.expire_all()
+    assert review.decision == "approved" and review.status == "completed"
+    assert course.grades_published
+    assert "处理结论：通过" in student_client.get("/grade-reviews/").get_data(as_text=True)
+    repeat = client.post(handle_url, data={"decision": "rejected", "response": "重复处理"})
+    assert "/grade-reviews/" in repeat.location
+    db.session.expire_all()
+    assert review.decision == "approved"
+    client.post(f"/score/courses/{course.id}/scores", data={"exam_type": "平时", f"score_{entry.id}": "81"})
+    db.session.expire_all()
+    assert not course.grades_published
+    client.post(f"/score/courses/{course.id}/publication", data={"action": "publish"})
+    db.session.expire_all()
+    assert course.grades_published
+
+
+def test_review_grade_save_does_not_overwrite_concurrent_classmate_change(app, client):
+    teacher = make_teacher()
+    course = make_course(teacher)
+    target = make_student()
+    classmate = make_student("classmate")
+    target_entry = enroll(target, course)
+    other_entry = enroll(classmate, course)
+    add_scores(target_entry, 平时=80)
+    add_scores(other_entry, 平时=70)
+    student_client, other_teacher_client = app.test_client(), app.test_client()
+    login(student_client, target.user.username)
+    login(client, teacher.user.username)
+    login(other_teacher_client, teacher.user.username)
+    student_client.post(f"/grade-reviews/apply/{target_entry.id}", data={"exam_type": "平时", "description": "复查"})
+    review = db.session.scalar(select(GradeReview))
+    handle_page = client.get("/grade-reviews/").get_data(as_text=True)
+    assert "学生将收到复查通过的通知" in handle_page and "另行保存" in handle_page
+    result = client.post(f"/grade-reviews/{review.id}/handle", data={"decision": "approved", "response": "同意"})
+    page = client.get(result.location).get_data(as_text=True)
+    assert f'name="review_enrollment" value="{target_entry.id}"' in page
+    assert f'name="score_{target_entry.id}"' in page
+    assert f'name="score_{other_entry.id}"' not in page
+
+    score_url = f"/score/courses/{course.id}/scores"
+    other_teacher_client.post(score_url, data={"exam_type": "平时", f"score_{other_entry.id}": "95"})
+    result = client.post(score_url, data={"exam_type": "平时", "review_enrollment": str(target_entry.id),
+                                          f"score_{target_entry.id}": "82", f"score_{other_entry.id}": "70"})
+    assert result.status_code == 302 and f"#enrollment-{target_entry.id}" in result.location
+    db.session.expire_all()
+    scores = {s.enrollment_id: s.score for s in db.session.scalars(select(Score).where(Score.exam_type == "平时"))}
+    assert scores == {target_entry.id: 82, other_entry.id: 95}
+
+    other_course = make_course(teacher, "OTHER")
+    foreign_entry = enroll(classmate, other_course)
+    for invalid, status in [("", 400), ("invalid", 400), (str(foreign_entry.id), 404), ("999999", 404)]:
+        assert client.post(score_url, data={"exam_type": "平时", "review_enrollment": invalid,
+                                            f"score_{target_entry.id}": "1"}).status_code == status
+    db.session.expire_all()
+    assert db.session.scalar(select(Score.score).where(Score.enrollment_id == target_entry.id)) == 82
+
+    normal_page = client.get(f"/score/courses/{course.id}?exam=平时").get_data(as_text=True)
+    assert f'name="score_{target_entry.id}"' in normal_page and f'name="score_{other_entry.id}"' in normal_page
+    client.post(score_url, data={"exam_type": "平时", f"score_{target_entry.id}": "83", f"score_{other_entry.id}": "96"})
+    db.session.expire_all()
+    scores = {s.enrollment_id: s.score for s in db.session.scalars(select(Score).where(Score.exam_type == "平时"))}
+    assert scores == {target_entry.id: 83, other_entry.id: 96}
+    cleared = client.post(f"{score_url}/{target_entry.id}/clear", data={"exam_type": "平时", "review_enrollment": target_entry.id})
+    page = client.get(cleared.location).get_data(as_text=True)
+    assert f'name="score_{other_entry.id}"' not in page
+    assert f'name="review_enrollment" value="{target_entry.id}"' in page
 
 
 def test_deleted_course_and_student_preserve_records(app, client):
@@ -120,7 +213,7 @@ def test_migration_preserves_legacy_orphans(tmp_path, foreign_keys):
     assert result.exit_code == 0, result.output
     with app.app_context():
         assert db.session.execute(text("SELECT course_id FROM enrollment WHERE id = 42")).scalar_one() == 999
-        assert db.session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "f15a03d4c821"
+        assert db.session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "7b4c9a21e305"
         assert db.session.execute(text("PRAGMA foreign_keys")).scalar_one() == int(foreign_keys)
         if foreign_keys:
             db.session.execute(text("PRAGMA foreign_keys=OFF"))

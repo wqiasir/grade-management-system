@@ -264,6 +264,7 @@ class GradeReview(db.Model):
     weight_final_snapshot: Mapped[Optional[int]] = mapped_column(Integer)
     description: Mapped[str] = mapped_column(String(1000), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    decision: Mapped[Optional[str]] = mapped_column(String(16))
     response: Mapped[Optional[str]] = mapped_column(String(1000))
     handler_name: Mapped[Optional[str]] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
