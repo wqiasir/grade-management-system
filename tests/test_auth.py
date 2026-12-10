@@ -77,7 +77,8 @@ def test_login_page_renders_form(client: FlaskClient) -> None:
     assert "登录" in html
     assert 'name="username"' in html
     assert 'type="password"' in html
-    assert "admin123" in html  # 页面列出演示账号，便于验收演示
+    assert "演示账号" not in html
+    assert all(password not in html for password in ("admin123", "teacher123", "student123"))
 
 
 def test_home_page_shows_login_entry_for_anonymous_user(client: FlaskClient) -> None:
